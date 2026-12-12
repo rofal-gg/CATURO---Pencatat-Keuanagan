@@ -6,6 +6,7 @@ import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.provider.OpenableColumns;
+import android.util.Log;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -18,15 +19,22 @@ public final class ModelPicker {
     }
 
     public static void pick() {
-        Activity activity = MainActivity.instance;
-        if (activity == null) {
-            return;
+        try {
+            Activity activity = MainActivity.instance;
+            if (activity == null) {
+                Log.e("CaturoPicker", "activity null");
+                return;
+            }
+            Log.i("CaturoPicker", "pick called");
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.setType("application/octet-stream");
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+            activity.startActivityForResult(intent, REQUEST_PICK);
+        } catch (Exception error) {
+            Log.e("CaturoPicker", "pick failed", error);
+            throw error;
         }
-        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-        intent.setType("application/octet-stream");
-        intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
-        activity.startActivityForResult(intent, REQUEST_PICK);
     }
 
     public static void handleResult(Activity activity, Uri uri) {

@@ -9,6 +9,10 @@ public class MainActivity extends NativeActivity {
 
     public native void onModelSelected(String path);
 
+    public static void pick() {
+        ModelPicker.pick();
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

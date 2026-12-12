@@ -54,10 +54,17 @@ mod android_ui {
                 }
             };
             let env = &mut *guard;
-            let result =
-                env.call_static_method("id/caturo/tahap1a/ModelPicker", "pick", "()V", &[]);
+            let raw = app.activity_as_ptr() as jni::sys::jobject;
+            let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+            let result = (|| {
+                let class = env.get_object_class(&activity)?;
+                env.call_static_method(class, "pick", "()V", &[])
+            })();
+            std::mem::forget(activity);
             if let Err(error) = result {
                 eprintln!("JNI picker gagal: {error:?}");
+                let _ = env.exception_describe();
+                let _ = env.exception_clear();
             }
         }));
     }

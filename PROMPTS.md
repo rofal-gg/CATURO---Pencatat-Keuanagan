@@ -14,9 +14,9 @@ Selesai bila: APK terpasang di HP, teks tampil, tombol bereaksi.
 ## Tahap 1: Uji pustaka native (bagian paling berisiko, dikerjakan lebih awal)
 Jalankan satu per satu.
 ```
-Muat skill ai-offline, rust-android-inti, verifikasi-tahap. Kerjakan Tahap 1A.
-Di balik feature "llm", buat llama-cpp-2 terkompilasi untuk arm64. Tambahkan layar uji sementara: pilih file GGUF, kirim satu prompt, tampilkan jawaban, token per detik, dan pemakaian RAM.
-Selesai bila: berjalan di HP dalam mode pesawat.
+    Muat skill ai-offline, rust-android-inti, verifikasi-tahap. Kerjakan Tahap 1A.
+    Di balik feature "llm", buat llama-cpp-2 terkompilasi untuk arm64. Tambahkan layar uji sementara: pilih file GGUF, kirim satu prompt, tampilkan jawaban, token per detik, dan pemakaian RAM.
+    Selesai bila: berjalan di HP dalam mode pesawat.
 ```
 ```
 Muat skill ai-offline, rust-android-inti, verifikasi-tahap. Kerjakan Tahap 1B.
