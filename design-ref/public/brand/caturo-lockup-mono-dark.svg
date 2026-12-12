@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="160" viewBox="0 0 520 160" fill="none">
+  <defs>
+    <mask id="mono-dark-cutout">
+      <rect x="0" y="0" width="128" height="128" rx="32" fill="#FFFFFF" />
+      <path d="M 80 45 A 27 27 0 1 0 80 83" stroke="#000000" stroke-width="15" stroke-linecap="round" fill="none" />
+      <circle cx="96" cy="32" r="9.5" fill="#000000" />
+    </mask>
+  </defs>
+  <g id="caturo-mark-mono-dark" transform="translate(24 16)">
+    <rect x="0" y="0" width="128" height="128" rx="32" fill="#1F2937" mask="url(#mono-dark-cutout)" />
+  </g>
+  <text
+    id="caturo-wordmark-mono-dark"
+    x="180"
+    y="102"
+    fill="#1F2937"
+    font-family="'DM Sans', 'Plus Jakarta Sans', sans-serif"
+    font-size="76"
+    font-weight="600"
+    letter-spacing="-2.5"
+  >caturo</text>
+</svg>

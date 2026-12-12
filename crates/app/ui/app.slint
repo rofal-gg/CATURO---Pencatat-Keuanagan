@@ -1,0 +1,19 @@
+import { Button } from "std-widgets.slint";
+
+export component MainWindow inherits Window {
+    in-out property <int> presses: 0;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: 24px;
+        Text {
+            text: "Halo";
+            horizontal-alignment: center;
+            font-size: 32px;
+        }
+        Button {
+            text: presses == 0 ? "Tekan saya" : "Tertekan " + presses;
+            clicked => { presses += 1; }
+        }
+    }
+}
