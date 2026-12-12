@@ -1,0 +1,25 @@
+package id.caturo.tahap1a;
+
+import android.app.NativeActivity;
+import android.content.Intent;
+import android.os.Bundle;
+
+public class MainActivity extends NativeActivity {
+    static MainActivity instance;
+
+    public native void onModelSelected(String path);
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        instance = this;
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == ModelPicker.REQUEST_PICK && resultCode == RESULT_OK && data != null) {
+            ModelPicker.handleResult(this, data.getData());
+        }
+    }
+}

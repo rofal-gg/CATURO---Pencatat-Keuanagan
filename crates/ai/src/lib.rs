@@ -1,1 +1,309 @@
+#[cfg(any(feature = "llm", test))]
+use std::fs::File;
+#[cfg(any(feature = "llm", test))]
+use std::io::Read;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
+pub const DEFAULT_N_CTX: u32 = 2048;
+pub const DEFAULT_THREADS: i32 = 4;
+pub const DEFAULT_MAX_TOKENS: usize = 128;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GenerationStats {
+    pub tokens: usize,
+    pub elapsed_ms: u128,
+    pub tokens_per_second: f64,
+    pub ram_mb: u64,
+}
+
+pub trait ChatModel: Send + Sync {
+    fn answer_once(
+        &self,
+        model_path: &str,
+        prompt: &str,
+        max_tokens: usize,
+        stop: &AtomicBool,
+        on_token: &dyn Fn(&str),
+    ) -> Result<GenerationStats, String>;
+}
+
+pub struct MockChatModel;
+
+impl ChatModel for MockChatModel {
+    fn answer_once(
+        &self,
+        _model_path: &str,
+        _prompt: &str,
+        max_tokens: usize,
+        stop: &AtomicBool,
+        on_token: &dyn Fn(&str),
+    ) -> Result<GenerationStats, String> {
+        let parts = ["Ini ", "jawaban ", "uji ", "offline."];
+        let started = Instant::now();
+        let mut tokens = 0;
+        for part in parts {
+            if stop.load(Ordering::Relaxed) || tokens >= max_tokens {
+                break;
+            }
+            on_token(part);
+            tokens += 1;
+        }
+        let elapsed_ms = started.elapsed().as_millis();
+        let seconds = elapsed_ms as f64 / 1000.0;
+        Ok(GenerationStats {
+            tokens,
+            elapsed_ms,
+            tokens_per_second: if seconds > 0.0 {
+                tokens as f64 / seconds
+            } else {
+                0.0
+            },
+            ram_mb: resident_mb(),
+        })
+    }
+}
+
+#[cfg(feature = "llm")]
+pub struct LlamaChatModel;
+
+#[cfg(feature = "llm")]
+impl ChatModel for LlamaChatModel {
+    fn answer_once(
+        &self,
+        model_path: &str,
+        prompt: &str,
+        max_tokens: usize,
+        stop: &AtomicBool,
+        on_token: &dyn Fn(&str),
+    ) -> Result<GenerationStats, String> {
+        use llama_cpp_2::context::params::LlamaContextParams;
+        use llama_cpp_2::llama_backend::LlamaBackend;
+        use llama_cpp_2::llama_batch::LlamaBatch;
+        use llama_cpp_2::model::LlamaModel;
+        use llama_cpp_2::model::params::LlamaModelParams;
+        use llama_cpp_2::sampling::LlamaSampler;
+        use std::num::NonZeroU32;
+        use std::pin::pin;
+
+        check_gguf(model_path)?;
+
+        let backend = LlamaBackend::init().map_err(|e| format!("Backend gagal: {e:?}"))?;
+        let model_params = pin!(LlamaModelParams::default());
+        let model = LlamaModel::load_from_file(&backend, model_path, &*model_params)
+            .map_err(|e| format!("Model gagal dimuat: {e:?}"))?;
+
+        let full_prompt = match build_prompt(&model, prompt) {
+            Ok(value) => value,
+            Err(reason) => {
+                eprintln!("chat template tidak dipakai: {reason}");
+                prompt.to_string()
+            }
+        };
+
+        let vocab = model.vocab();
+        let tokens_list = vocab.tokenize(full_prompt.as_bytes(), true, true);
+        if tokens_list.is_empty() {
+            return Err("Prompt menghasilkan nol token".to_string());
+        }
+
+        let ctx_params = LlamaContextParams::default()
+            .with_n_ctx(NonZeroU32::new(DEFAULT_N_CTX))
+            .with_n_threads(DEFAULT_THREADS)
+            .with_n_threads_batch(DEFAULT_THREADS);
+        let mut ctx = model
+            .new_context(&backend, ctx_params)
+            .map_err(|e| format!("Konteks gagal: {e:?}"))?;
+
+        if tokens_list.len() >= ctx.n_ctx() as usize {
+            return Err("Prompt lebih panjang dari konteks".to_string());
+        }
+
+        let mut batch = LlamaBatch::new(512, 1);
+        let last_index =
+            i32::try_from(tokens_list.len()).map_err(|_| "Prompt terlalu panjang".to_string())? - 1;
+        for (i, token) in (0_i32..).zip(tokens_list) {
+            let is_last = i == last_index;
+            batch
+                .add(token, i, &[0], is_last)
+                .map_err(|e| format!("Batch gagal: {e:?}"))?;
+        }
+        ctx.decode(&mut batch)
+            .map_err(|e| format!("Prompt gagal diproses: {e:?}"))?;
+
+        let mut sampler = LlamaSampler::chain_simple([
+            LlamaSampler::temp(0.7),
+            LlamaSampler::top_p(0.9, 1),
+            LlamaSampler::dist(1234),
+        ]);
+        let max_pos = i32::try_from(ctx.n_ctx().saturating_sub(8))
+            .map_err(|_| "Konteks terlalu besar".to_string())?;
+        let mut n_cur = batch.n_tokens();
+        let mut generated = 0usize;
+        let mut pending = Vec::<u8>::new();
+        let started = Instant::now();
+
+        while generated < max_tokens && n_cur < max_pos {
+            if stop.load(Ordering::Relaxed) {
+                break;
+            }
+            let token = sampler.sample(&ctx, batch.n_tokens() - 1);
+            sampler.accept(token);
+            if vocab.is_eog(token) {
+                break;
+            }
+            let piece = vocab.token_to_piece(token, true, None);
+            pending.extend_from_slice(&piece);
+            if let Some(text) = take_valid_utf8(&mut pending) {
+                on_token(&text);
+            }
+            generated += 1;
+            batch.clear();
+            batch
+                .add(token, n_cur, &[0], true)
+                .map_err(|e| format!("Batch gagal: {e:?}"))?;
+            n_cur += 1;
+            ctx.decode(&mut batch)
+                .map_err(|e| format!("Dekode gagal: {e:?}"))?;
+        }
+        if !pending.is_empty() {
+            let text = String::from_utf8_lossy(&pending).into_owned();
+            on_token(&text);
+        }
+
+        let elapsed_ms = started.elapsed().as_millis();
+        let seconds = elapsed_ms as f64 / 1000.0;
+        Ok(GenerationStats {
+            tokens: generated,
+            elapsed_ms,
+            tokens_per_second: if seconds > 0.0 {
+                generated as f64 / seconds
+            } else {
+                0.0
+            },
+            ram_mb: resident_mb(),
+        })
+    }
+}
+
+#[cfg(feature = "llm")]
+fn build_prompt(model: &llama_cpp_2::model::LlamaModel, prompt: &str) -> Result<String, String> {
+    use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
+
+    let template: LlamaChatTemplate = model
+        .chat_template(None)
+        .map_err(|e| format!("template tidak ada: {e:?}"))?;
+    let system = LlamaChatMessage::new(
+        "system".to_string(),
+        "Jawab singkat dalam bahasa Indonesia.".to_string(),
+    )
+    .map_err(|e| format!("pesan sistem invalid: {e:?}"))?;
+    let user = LlamaChatMessage::new("user".to_string(), prompt.to_string())
+        .map_err(|e| format!("pesan pengguna invalid: {e:?}"))?;
+    model
+        .apply_chat_template(&template, &[system, user], true)
+        .map_err(|e| format!("template gagal diterapkan: {e:?}"))
+}
+
+#[cfg(any(feature = "llm", test))]
+fn check_gguf(path: &str) -> Result<(), String> {
+    let mut file = File::open(path).map_err(|e| format!("File tidak dibuka: {e}"))?;
+    let mut magic = [0_u8; 4];
+    file.read_exact(&mut magic)
+        .map_err(|e| format!("File terlalu pendek: {e}"))?;
+    if &magic != b"GGUF" {
+        return Err("File bukan GGUF".to_string());
+    }
+    Ok(())
+}
+
+#[cfg(any(feature = "llm", test))]
+fn take_valid_utf8(pending: &mut Vec<u8>) -> Option<String> {
+    if pending.is_empty() {
+        return None;
+    }
+    match std::str::from_utf8(pending) {
+        Ok(text) => {
+            let owned = text.to_owned();
+            pending.clear();
+            Some(owned)
+        }
+        Err(error) => {
+            let valid = error.valid_up_to();
+            if valid == 0 {
+                if let Some(length) = error.error_len() {
+                    pending.drain(..length);
+                }
+                return None;
+            }
+            let owned = String::from_utf8_lossy(&pending[..valid]).into_owned();
+            pending.drain(..valid);
+            Some(owned)
+        }
+    }
+}
+
+pub fn resident_mb() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
+            for line in status.lines() {
+                if let Some(value) = line.strip_prefix("VmRSS:") {
+                    if let Some(kb) = value
+                        .split_whitespace()
+                        .next()
+                        .and_then(|v| v.parse::<u64>().ok())
+                    {
+                        return kb / 1024;
+                    }
+                }
+            }
+        }
+    }
+    0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn gguf_magic_is_checked() {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!(
+            "caturo-gguf-{}-{}.bin",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap()
+                .as_nanos()
+        ));
+        let mut file = File::create(&path).unwrap();
+        file.write_all(b"GGUFdummy").unwrap();
+        drop(file);
+        assert!(check_gguf(path.to_str().unwrap()).is_ok());
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn utf8_prefix_is_streamed_without_splitting_a_character() {
+        let mut pending = vec![0xF0, 0x9F];
+        assert_eq!(take_valid_utf8(&mut pending), None);
+        pending.extend_from_slice(&[0x98, 0x80, b'o']);
+        assert_eq!(take_valid_utf8(&mut pending), Some("😀o".to_string()));
+        assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn mock_streams_tokens_and_reports_stats() {
+        let stop = AtomicBool::new(false);
+        let answer = std::cell::RefCell::new(String::new());
+        let stats = MockChatModel
+            .answer_once("tidak dipakai", "halo", 128, &stop, &|text| {
+                answer.borrow_mut().push_str(text)
+            })
+            .unwrap();
+        assert_eq!(answer.borrow().as_str(), "Ini jawaban uji offline.");
+        assert_eq!(stats.tokens, 4);
+    }
+}

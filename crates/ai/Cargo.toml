@@ -4,3 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
+llama-cpp-2 = { version = "0.1.161", default-features = false, features = ["android-shared-stdcxx"], optional = true }
+
+[features]
+llm = ["dep:llama-cpp-2"]

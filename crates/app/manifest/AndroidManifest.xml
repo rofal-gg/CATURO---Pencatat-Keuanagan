@@ -1,13 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="id.caturo.tahap0">
+    package="id.caturo.tahap1a">
     <uses-sdk android:minSdkVersion="28" android:targetSdkVersion="36" />
     <application
-        android:label="Caturo Tahap 0"
+        android:label="Caturo Uji LLM"
         android:allowBackup="false"
         android:debuggable="true">
         <activity
-            android:name="android.app.NativeActivity"
+            android:name="id.caturo.tahap1a.MainActivity"
             android:exported="true"
             android:configChanges="orientation|screenSize|keyboardHidden">
             <meta-data android:name="android.app.lib_name" android:value="app" />

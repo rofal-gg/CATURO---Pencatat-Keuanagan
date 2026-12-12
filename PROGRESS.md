@@ -8,3 +8,13 @@
 - Verifikasi lolos: `cargo fmt --all --check`, `cargo clippy -p core -- -D warnings`, `cargo test -p core`, `cargo apk2 build`, `aapt2 dump permissions`, `adb install -r`, logcat tanpa crash.
 - HP: Infinix X6731B terhubung ke WSL via adb TCP `172.16.15.219:5555` setelah izin USB debugging. Teks tampil, tombol bereaksi.
 - Belum diuji: mode pesawat, performa/ukuran rilis, seluruh fitur AI (Tahap 1).
+
+## Tahap 1A — LLM llama.cpp (terblokir di HP, 2026-12-12)
+- `crates/ai`: trait `ChatModel`, `MockChatModel` untuk uji PC, dan `LlamaChatModel` di balik feature `llm`. Magic GGUF dicek, chat template bawaan model dipakai, n_ctx 2048, 4 thread, token dialirkan ke callback, statistik token/detik dan VmRSS (MB) dikembalikan. 3 unit test lolos.
+- `crates/app`: feature `llm` aktif sebagai default; pemilih file SAF lewat Java (`MainActivity`, `ModelPicker`) + JNI; layar uji sementara berisi pilih GGUF, prompt, jawaban, token/detik, RAM, dan tombol Berhenti.
+- Dependensi via `cargo add`: `llama-cpp-2 0.1.161` (default-features=false, `android-shared-stdcxx`) dan `jni 0.21.1`; `Cargo.lock` diperbarui.
+- Verifikasi PC lolos: `cargo fmt --all --check`, `cargo clippy -p core -- -D warnings`, `cargo test -p core`, `cargo test -p ai`, `cargo apk2 build` (aarch64), `aapt2 dump permissions` (tanpa INTERNET). `libapp.so` sejajar 16 KB (`Align 0x4000`).
+- APK debug 245 MB. Build release selesai dikompilasi tetapi gagal saat packaging karena keystore rilis belum dikonfigurasi (Tahap 13).
+- Di HP: APK sempat terpasang, layar uji tampil tanpa crash. Model uji kecil (GGUF acak 7,2 MB dari repo TensorBlock) sudah didorong ke `/sdcard/Download/tiny-test-Q2_K.gguf`.
+- BLOKIR: `PhoneMaster`/`HiManager_PkgBlackList` dari sistem Transsion meng-uninstall `id.caturo.tahap1a` sekitar 10 detik setelah pemasangan (`APP_UNINSTALL`, `ACTION_PACKAGE_FULLY_REMOVED`). Alur pemilih file + inferensi + uji mode pesawat belum sempat selesai dijalankan.
+- Perlu bantuan pengguna: whitelist/nonaktifkan fitur penghapus aplikasi tersebut, pasang ulang APK, lalu uji manual. Untuk uji nyata pakai GGUF sendiri (Qwen2.5-1.5B Q4_K_M); model kecil di atas hanya untuk uji teknis.
