@@ -2,6 +2,31 @@
 
 Cara pakai: salin isi folder ini ke folder proyek, jalankan opencode di sana, lalu tempel SATU prompt. Lanjut hanya jika tahap sudah lolos di HP kamu. Sebaiknya buka sesi baru untuk tiap tahap.
 
+## Prompt pertama setelah clone di MacBook
+Jalankan dua prompt ini berurutan, SATU per sesi. Setelah Tahap 1A lolos, lanjutkan prompt Tahap 1B, 1C, lalu Tahap 2 di bawah.
+
+### 1. Persiapan lingkungan (belum mengerjakan tahap apa pun)
+```
+Muat skill rust-android-inti dan verifikasi-tahap. Ini sesi pertama di MacBook setelah git clone. Baca AGENTS.md, PROGRESS.md, dan PROMPTS.md terlebih dahulu.
+Kerjakan HANYA penyiapan lingkungan. Jangan mengubah kode sumber dan jangan memulai tahap mana pun.
+1. Verifikasi clone: `git status --short --branch`, `git remote -v`, `git log --oneline -3`. Pastikan `origin` = https://github.com/rofal-gg/CATURO---Pencatat-Keuanagan.git dan working tree bersih.
+2. Periksa di macOS Apple Silicon: rustup dan target `aarch64-linux-android`, cargo-apk2 1.6.0, JDK 17, CMake, Ninja, Clang (Xcode Command Line Tools), Android SDK platform 36 / build-tools 36.0.0 / NDK 30.0.16248370, adb. Jangan pakai asumsi path WSL/Windows.
+3. Tampilkan yang kurang beserta perintah instalasinya untuk macOS, lalu tanya saya sebelum memasang.
+4. Setelah saya setuju, pasang, lalu verifikasi: `cargo fmt --all --check`, `cargo clippy -p core -- -D warnings`, `cargo test -p core`, `cargo test -p ai`, `cargo apk2 build` untuk `aarch64-linux-android`. Tempel output asli. Jika `cargo test -p ai` gagal karena flag khusus Android, laporkan error lengkapnya dan jangan ubah kode.
+5. Catat hasilnya di PROGRESS.md.
+Berhenti di sini dan tunggu prompt saya berikutnya.
+```
+
+### 2. Lanjut Tahap 1A di MacBook
+```
+Muat skill ai-offline, rust-android-inti, verifikasi-tahap. Lanjutkan Tahap 1A sesuai catatan terakhir di PROGRESS.md.
+1. Build APK aarch64, cek `aapt2 dump permissions` (tidak boleh ada INTERNET) dan keselarasan 16 KB (`Align` segmen LOAD = 0x4000).
+2. Pasang ke HP via adb, jalankan, lalu baca logcat.
+3. Uji alur: pilih file GGUF, kirim satu prompt, tampilkan jawaban, token/detik, dan RAM; lalu ulangi dalam mode pesawat.
+4. Jika `PhoneMaster`/`HiManager_PkgBlackList` menghapus aplikasi, jangan ubah kode. Laporkan error lengkapnya, minta saya whitelist/nonaktifkan fitur tersebut, lalu pasang ulang APK.
+Selesai bila Tahap 1A lolos di HP dalam mode pesawat. Catat ke PROGRESS.md, berhenti, dan tunggu prompt berikutnya.
+```
+
 ## Tahap 0: Lingkungan dan APK kosong
 ```
 Muat skill rust-android-inti dan verifikasi-tahap. Kerjakan Tahap 0.
