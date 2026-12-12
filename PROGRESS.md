@@ -18,3 +18,11 @@
 - Di HP: APK sempat terpasang, layar uji tampil tanpa crash. Model uji kecil (GGUF acak 7,2 MB dari repo TensorBlock) sudah didorong ke `/sdcard/Download/tiny-test-Q2_K.gguf`.
 - BLOKIR: `PhoneMaster`/`HiManager_PkgBlackList` dari sistem Transsion meng-uninstall `id.caturo.tahap1a` sekitar 10 detik setelah pemasangan (`APP_UNINSTALL`, `ACTION_PACKAGE_FULLY_REMOVED`). Alur pemilih file + inferensi + uji mode pesawat belum sempat selesai dijalankan.
 - Perlu bantuan pengguna: whitelist/nonaktifkan fitur penghapus aplikasi tersebut, pasang ulang APK, lalu uji manual. Untuk uji nyata pakai GGUF sendiri (Qwen2.5-1.5B Q4_K_M); model kecil di atas hanya untuk uji teknis.
+
+## Serah terima ke MacBook (2026-12-12)
+- Seluruh kode Tahap 0 dan Tahap 1A sudah di `origin/master` (`https://github.com/rofal-gg/CATURO---Pencatat-Keuanagan.git`). Commit terakhir sebelum serah terima: `cabbc6c` (perbaikan JNI pemilih model dan logging picker). Working tree bersih, tidak ada pekerjaan lanjutan di mesin Windows.
+- Di Mac: `git clone https://github.com/rofal-gg/CATURO---Pencatat-Keuanagan.git`, lalu jalankan opencode di folder hasil clone.
+- Toolchain TIDAK ikut ter-clone dan harus dipasang ulang di Mac: Rust + target `aarch64-linux-android`, cargo-apk2 1.6.0, JDK 17, CMake, Ninja, Clang (Xcode Command Line Tools), Android SDK platform 36 / build-tools 36.0.0 / NDK 30.0.16248370. Nilai `ANDROID_HOME`, `NDK_HOME`, dan linker berada di lingkungan WSL, bukan di repo.
+- Panduan sudah ada di dalam repo: `PROMPTS.md` (Tahap 0 untuk memeriksa toolchain, Tahap 1A untuk melanjutkan verifikasi) dan `.opencode/skills/rust-android-inti/SKILL.md`. Ikuti `AGENTS.md`: satu tahap per prompt, muat skill yang disebut, verifikasi, lalu catat progres di sini.
+- Bloker Tahap 1A ada di perangkat, bukan di mesin build: `PhoneMaster`/`HiManager_PkgBlackList` (Transsion) meng-uninstall paket sekitar 10 detik setelah pemasangan. Perlu whitelist/nonaktifkan, pasang ulang APK, lalu uji mode pesawat. Pindah ke Mac tidak menyelesaikan ini.
+- `target/`, `*.apk`, dan `.opencode/node_modules/` sengaja tidak dikirim (tercantum di `.gitignore`). Tidak ada path Windows absolut di kode sumber, sehingga source siap untuk macOS.
