@@ -8,7 +8,7 @@
 5. Bahasa UI: Indonesia. Bahasa identifier kode: Inggris.
 6. Uang disimpan sebagai i64 dalam Rupiah. Dilarang memakai f32 atau f64 untuk saldo dan transaksi.
 7. Dilarang membuat tombol palsu. Fitur yang belum ada harus disembunyikan atau diberi label "Segera hadir".
-8. Jangan menyatakan "selesai" tanpa menempelkan output perintah verifikasi (skill verifikasi-tahap).
+8. Jangan menyatakan "selesai" tanpa menempelkan output perintah verifikasi (muat skill `verifikasi-tahap` dan `remote-macos-build` untuk push ke GitHub lalu compile/verifikasi via SSH di macOS).
 9. Jika perintah gagal 3 kali dengan penyebab sama, berhenti, laporkan error lengkap, dan ajukan 2 pilihan solusi.
 10. Catat kemajuan di PROGRESS.md di akhir setiap tahap, dan baca file itu di awal tahap.
 
