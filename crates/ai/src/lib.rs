@@ -2,6 +2,8 @@
 use std::fs::File;
 #[cfg(any(feature = "llm", test))]
 use std::io::Read;
+#[cfg(feature = "ocr")]
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
@@ -59,6 +61,118 @@ impl ChatModel for MockChatModel {
             } else {
                 0.0
             },
+            ram_mb: resident_mb(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct OcrResult {
+    pub lines: Vec<String>,
+    pub elapsed_ms: u128,
+    pub ram_mb: u64,
+}
+
+pub trait ReceiptOcr: Send + Sync {
+    fn read_receipt(
+        &self,
+        image_path: &str,
+        model_dir: &str,
+        on_line: &dyn Fn(&str),
+    ) -> Result<OcrResult, String>;
+}
+
+pub struct MockReceiptOcr;
+
+impl ReceiptOcr for MockReceiptOcr {
+    fn read_receipt(
+        &self,
+        _image_path: &str,
+        _model_dir: &str,
+        on_line: &dyn Fn(&str),
+    ) -> Result<OcrResult, String> {
+        let samples = [
+            "INDOMARET",
+            "12/12/2026 14:32",
+            "TOTAL 45.000",
+            "TUNAI 50.000",
+            "KEMBALI 5.000",
+        ];
+        let started = Instant::now();
+        let mut lines = Vec::new();
+        for line in samples {
+            on_line(line);
+            lines.push(line.to_string());
+        }
+        Ok(OcrResult {
+            lines,
+            elapsed_ms: started.elapsed().as_millis(),
+            ram_mb: resident_mb(),
+        })
+    }
+}
+
+#[cfg(feature = "ocr")]
+pub struct PpOcrReceiptOcr;
+
+#[cfg(feature = "ocr")]
+impl ReceiptOcr for PpOcrReceiptOcr {
+    fn read_receipt(
+        &self,
+        image_path: &str,
+        model_dir: &str,
+        on_line: &dyn Fn(&str),
+    ) -> Result<OcrResult, String> {
+        use oar_ocr::oarocr::OAROCRBuilder;
+        use oar_ocr::utils::load_image;
+
+        let runtime = Path::new(model_dir).join("libonnxruntime.so");
+        if !runtime.is_file() {
+            return Err(format!("libonnxruntime.so tidak ada di {model_dir}"));
+        }
+        unsafe { std::env::set_var("ORT_DYLIB_PATH", &runtime) };
+
+        let detection = Path::new(model_dir).join("det.onnx");
+        let recognition = Path::new(model_dir).join("rec.onnx");
+        let dictionary = Path::new(model_dir).join("rec_dict.txt");
+        for path in [&detection, &recognition, &dictionary] {
+            if !path.is_file() {
+                return Err(format!("File model tidak ada: {}", path.display()));
+            }
+        }
+
+        let engine = OAROCRBuilder::new(
+            detection.to_str().ok_or("Path det.onnx tidak valid")?,
+            recognition.to_str().ok_or("Path rec.onnx tidak valid")?,
+            dictionary.to_str().ok_or("Path rec_dict.txt tidak valid")?,
+        )
+        .image_batch_size(1)
+        .region_batch_size(16)
+        .build()
+        .map_err(|e| format!("OCR gagal dibuat: {e:?}"))?;
+
+        let started = Instant::now();
+        let image =
+            load_image(Path::new(image_path)).map_err(|e| format!("Gambar gagal dibaca: {e:?}"))?;
+        let results = engine
+            .predict(vec![image])
+            .map_err(|e| format!("OCR gagal dijalankan: {e:?}"))?;
+
+        let mut lines = Vec::new();
+        for result in results {
+            for region in result.text_regions {
+                if let Some(text) = region.text {
+                    if text.trim().is_empty() {
+                        continue;
+                    }
+                    on_line(&text);
+                    lines.push(text);
+                }
+            }
+        }
+        Ok(OcrResult {
+            lines,
+            elapsed_ms: started.elapsed().as_millis(),
             ram_mb: resident_mb(),
         })
     }
@@ -292,6 +406,19 @@ mod tests {
         pending.extend_from_slice(&[0x98, 0x80, b'o']);
         assert_eq!(take_valid_utf8(&mut pending), Some("😀o".to_string()));
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn mock_ocr_streams_lines_and_reports_time() {
+        let lines = std::cell::RefCell::new(Vec::new());
+        let result = MockReceiptOcr
+            .read_receipt("tidak dipakai", "tidak dipakai", &|line| {
+                lines.borrow_mut().push(line.to_string())
+            })
+            .unwrap();
+        assert_eq!(lines.borrow().len(), 5);
+        assert_eq!(result.lines, *lines.borrow());
+        assert!(result.lines.iter().any(|line| line.contains("TOTAL")));
     }
 
     #[test]

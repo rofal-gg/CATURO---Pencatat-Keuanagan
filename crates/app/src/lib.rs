@@ -3,12 +3,23 @@ slint::include_modules!();
 #[cfg(target_os = "android")]
 mod android_ui {
     use super::*;
-    use ai::ChatModel;
+    use ai::{ChatModel, ReceiptOcr};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
     static WINDOW: OnceLock<Mutex<Option<slint::Weak<MainWindow>>>> = OnceLock::new();
     static STOP: OnceLock<Mutex<Option<Arc<AtomicBool>>>> = OnceLock::new();
+    static OCR_STOP: OnceLock<Mutex<Option<Arc<AtomicBool>>>> = OnceLock::new();
+    static OCR_DIR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    static RUNNING: AtomicBool = AtomicBool::new(false);
+
+    fn show(weak: slint::Weak<MainWindow>, action: impl FnOnce(&MainWindow) + Send + 'static) {
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                action(&window);
+            }
+        });
+    }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelSelected(
@@ -24,23 +35,60 @@ mod android_ui {
             .get()
             .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()));
         if let Some(weak) = weak {
-            let _ = slint::invoke_from_event_loop(move || {
-                if let Some(window) = weak.upgrade() {
-                    if let Some(reason) = text.strip_prefix("ERROR: ") {
-                        window.set_status(format!("Gagal memilih: {reason}").into());
-                    } else {
-                        window.set_model_path(text.into());
-                        window.set_status("Model siap. Tulis prompt lalu kirim.".into());
-                    }
+            show(weak, move |window| {
+                if let Some(reason) = text.strip_prefix("ERROR: ") {
+                    window.set_status(format!("Gagal memilih: {reason}").into());
+                } else {
+                    window.set_model_path(text.into());
+                    window.set_status("Model siap. Tulis prompt lalu kirim.".into());
                 }
             });
         }
     }
 
-    fn open_model_picker(app: slint::android::AndroidApp) {
-        let app_for_java = app.clone();
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onImageSelected(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        path: jni::objects::JString<'_>,
+        files_dir: jni::objects::JString<'_>,
+    ) {
+        let read = |value: &jni::objects::JString<'_>| {
+            env.get_string(value)
+                .map(|text| text.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let image = read(&path);
+        let base = read(&files_dir);
+        if !image.is_empty() && !base.is_empty() {
+            if let Some(slot) = OCR_DIR.get() {
+                if let Ok(mut guard) = slot.lock() {
+                    guard.replace(format!("{base}/ocr"));
+                }
+            }
+        }
+        let weak = WINDOW
+            .get()
+            .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()));
+        if let Some(weak) = weak {
+            show(weak, move |window| {
+                if let Some(reason) = image.strip_prefix("ERROR: ") {
+                    window.set_ocr_status(format!("Gagal memilih: {reason}").into());
+                } else if image.is_empty() {
+                    window.set_ocr_image_path("".into());
+                    window.set_ocr_status("Foto tidak dipilih.".into());
+                } else {
+                    window.set_ocr_image_path(image.into());
+                    window.set_ocr_lines("".into());
+                    window.set_ocr_stats("".into());
+                    window.set_ocr_status("Foto siap. Letakkan model OCR di folder ocr/. ".into());
+                }
+            });
+        }
+    }
+
+    fn open_picker(app: slint::android::AndroidApp, method: &'static str) {
         app.run_on_java_main_thread(Box::new(move || {
-            let app = app_for_java;
             let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
             let Ok(vm) = vm else {
                 eprintln!("JNI VM tidak tersedia");
@@ -58,7 +106,7 @@ mod android_ui {
             let activity = unsafe { jni::objects::JObject::from_raw(raw) };
             let result = (|| {
                 let class = env.get_object_class(&activity)?;
-                env.call_static_method(class, "pick", "()V", &[])
+                env.call_static_method(class, method, "()V", &[])
             })();
             std::mem::forget(activity);
             if let Err(error) = result {
@@ -77,18 +125,28 @@ mod android_ui {
             .unwrap()
             .replace(window.as_weak());
         STOP.get_or_init(Default::default);
+        OCR_STOP.get_or_init(Default::default);
+        OCR_DIR.get_or_init(Default::default);
 
         let picker_app = app.clone();
-        window.on_pick_model(move || open_model_picker(picker_app.clone()));
+        window.on_pick_model(move || open_picker(picker_app.clone(), "pick"));
+
+        let picker_app = app.clone();
+        window.on_pick_receipt(move || open_picker(picker_app.clone(), "pickPhoto"));
 
         let weak = window.as_weak();
         window.on_send_prompt(move || {
             let Some(window) = weak.upgrade() else {
                 return;
             };
+            if RUNNING.swap(true, Ordering::SeqCst) {
+                window.set_status("Proses lain masih berjalan.".into());
+                return;
+            }
             let model = window.get_model_path().to_string();
             let prompt = window.get_prompt().to_string();
             if model.is_empty() || prompt.is_empty() {
+                RUNNING.store(false, Ordering::SeqCst);
                 return;
             }
             let flag = Arc::new(AtomicBool::new(false));
@@ -111,12 +169,10 @@ mod android_ui {
                     engine.answer_once(&model, &prompt, ai::DEFAULT_MAX_TOKENS, &flag, &|piece| {
                         let weak = weak.clone();
                         let piece = piece.to_string();
-                        let _ = slint::invoke_from_event_loop(move || {
-                            if let Some(window) = weak.upgrade() {
-                                let mut answer = window.get_answer().to_string();
-                                answer.push_str(&piece);
-                                window.set_answer(answer.into());
-                            }
+                        show(weak, move |window| {
+                            let mut answer = window.get_answer().to_string();
+                            answer.push_str(&piece);
+                            window.set_answer(answer.into());
                         });
                     });
                 let message = match &result {
@@ -134,18 +190,91 @@ mod android_ui {
                     ),
                     Err(_) => String::new(),
                 };
-                let _ = slint::invoke_from_event_loop(move || {
-                    if let Some(window) = weak.upgrade() {
-                        window.set_busy(false);
-                        window.set_status(message.into());
-                        window.set_stats(stats.into());
-                    }
+                let weak = weak.clone();
+                show(weak, move |window| {
+                    RUNNING.store(false, Ordering::SeqCst);
+                    window.set_busy(false);
+                    window.set_status(message.into());
+                    window.set_stats(stats.into());
+                });
+            });
+        });
+
+        let weak = window.as_weak();
+        window.on_scan_receipt(move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if RUNNING.swap(true, Ordering::SeqCst) {
+                window.set_ocr_status("Proses lain masih berjalan.".into());
+                return;
+            }
+            let image = window.get_ocr_image_path().to_string();
+            let model_dir = OCR_DIR
+                .get()
+                .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()))
+                .unwrap_or_default();
+            if image.is_empty() || model_dir.is_empty() {
+                RUNNING.store(false, Ordering::SeqCst);
+                window.set_ocr_status("Pilih foto dan model OCR terlebih dahulu.".into());
+                return;
+            }
+            let flag = Arc::new(AtomicBool::new(false));
+            if let Some(slot) = OCR_STOP.get() {
+                *slot.lock().unwrap() = Some(flag.clone());
+            }
+            window.set_busy(true);
+            window.set_ocr_lines("".into());
+            window.set_ocr_stats("".into());
+            window.set_ocr_status("Membaca struk…".into());
+
+            let weak = window.as_weak();
+            std::thread::spawn(move || {
+                #[cfg(feature = "ocr")]
+                let engine: Box<dyn ReceiptOcr> = Box::new(ai::PpOcrReceiptOcr);
+                #[cfg(not(feature = "ocr"))]
+                let engine: Box<dyn ReceiptOcr> = Box::new(ai::MockReceiptOcr);
+
+                let result = engine.read_receipt(&image, &model_dir, &|line| {
+                    let weak = weak.clone();
+                    let line = line.to_string();
+                    show(weak, move |window| {
+                        let mut text = window.get_ocr_lines().to_string();
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&line);
+                        window.set_ocr_lines(text.into());
+                    });
+                });
+                let message = match &result {
+                    Ok(value) => format!("Selesai: {} baris teks.", value.lines.len()),
+                    Err(reason) => format!("Gagal: {reason}"),
+                };
+                let stats = match &result {
+                    Ok(value) => format!("{} ms | RAM {} MB", value.elapsed_ms, value.ram_mb),
+                    Err(_) => String::new(),
+                };
+                let weak = weak.clone();
+                show(weak, move |window| {
+                    RUNNING.store(false, Ordering::SeqCst);
+                    window.set_busy(false);
+                    window.set_ocr_status(message.into());
+                    window.set_ocr_stats(stats.into());
                 });
             });
         });
 
         window.on_stop_generation(move || {
             if let Some(slot) = STOP.get() {
+                if let Some(flag) = slot.lock().unwrap().as_ref() {
+                    flag.store(true, Ordering::Relaxed);
+                }
+            }
+        });
+
+        window.on_stop_ocr(move || {
+            if let Some(slot) = OCR_STOP.get() {
                 if let Some(flag) = slot.lock().unwrap().as_ref() {
                     flag.store(true, Ordering::Relaxed);
                 }

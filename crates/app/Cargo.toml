@@ -9,6 +9,7 @@ crate-type = ["cdylib"]
 [features]
 default = ["llm"]
 llm = ["ai/llm"]
+ocr = ["ai/ocr"]
 
 [dependencies]
 ai = { path = "../ai", default-features = false }

@@ -49,3 +49,25 @@
 - Mode pesawat: diaktifkan via adb (`settings put global airplane_mode_on 1` + broadcast `AIRPLANE_MODE`), Wi-Fi dinyalakan kembali agar adb tetap tersambung; koneksi sempat putus dan dipulihkan. Pengguna mengonfirmasi sudah menguji sendiri dalam mode offline dan semua berjalan baik.
 - `PhoneMaster`/`HiManager_PkgBlackList` tidak meng-uninstall paket selama sesi ini (`pm path id.caturo.tahap1a` tetap ada). Bloker lama belum diberi whitelist secara permanen; tetap disarankan.
 - Belum diuji: 10 pertanyaan kualitas jawaban, build release + keystore (Tahap 13), dan uji ulang mode pesawat yang direkam sendiri oleh sesi ini (kriteria diterima lewat konfirmasi pengguna). Perubahan kode belum di-commit. Menunggu prompt berikutnya.
+
+## Tahap 1B — OCR PP-OCRv4 mobile (KODE DITULIS, BELUM DIVERIFIKASI, 2026-12-15)
+- Kesepakatan baru: seluruh tahap ditulis di Windows tanpa kompilasi; verifikasi, build APK, dan uji HP dilakukan di macOS. Karena itu tahap ini **tidak dinyatakan selesai**.
+- Skill dimuat: ai-offline, rust-android-inti, verifikasi-tahap.
+- Perubahan kode:
+  - `crates/ai/src/lib.rs`: trait `ReceiptOcr`, `OcrResult`, `MockReceiptOcr` (5 baris contoh, dipakai bila feature `ocr` mati), `PpOcrReceiptOcr` di balik feature `ocr` (oar-ocr, `ORT_DYLIB_PATH`, model `det.onnx`/`rec.onnx`/`rec_dict.txt`), 1 unit test mock.
+  - `crates/ai/Cargo.toml`: `cargo add oar-ocr@0.11.2 --optional --no-default-features --features simd` dan `cargo add ort@=2.0.0-rc.15 --optional --no-default-features --features load-dynamic,api-31`; `Cargo.lock` ikut diperbarui. Feature `ocr = ["dep:oar-ocr", "dep:ort"]`.
+  - `crates/app/Cargo.toml`: feature `ocr = ["ai/ocr"]`.
+  - `crates/app/ui/app.slint`: bagian uji OCR (pilih foto struk, Pindai, Berhenti OCR, teks per baris, statistik).
+  - `crates/app/src/lib.rs`: JNI `onImageSelected(path, filesDir)`, picker foto, worker OCR di thread terpisah, `RUNNING` mencegah LLM dan OCR berjalan bersamaan.
+  - `crates/app/java/id/caturo/tahap1a/PhotoPicker.java` (baru): `ACTION_OPEN_DOCUMENT` image/*, perbaikan orientasi EXIF, batas sisi 1600 px, JPEG ke `filesDir/photos/`. `MainActivity.java`: `pickPhoto()`, `onImageSelected`, penanganan `REQUEST_PICK_PHOTO`. Tanpa izin CAMERA/INTERNET baru.
+- Static check di Windows: `cargo fmt --all --check` EXIT=0 (cargo diakses lewat WSL Ubuntu, tidak untuk kompilasi).
+- BELUM dijalankan: `cargo clippy`, `cargo test`, `cargo apk2 build --features ocr`, `aapt2 dump permissions`, adb.
+- File model yang harus disiapkan pengguna (sumber resmi, sudah diverifikasi URL-nya):
+  1. `PP-OCRv4_mobile_det_infer.tar` — https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/PP-OCRv4_mobile_det_infer.tar → konversi menjadi `det.onnx`.
+  2. `en_PP-OCRv4_mobile_rec_infer.tar` — https://paddle-model-ecology.bj.bcebos.com/paddlex/official_inference_model/paddle3.0.0/en_PP-OCRv4_mobile_rec_infer.tar → `rec.onnx`.
+  3. `rec_dict.txt` — https://raw.githubusercontent.com/PaddlePaddle/PaddleOCR/main/ppocr/utils/en_dict.txt (kamus Latin resmi untuk model rec English).
+  4. Perintah konversi resmi PaddleOCR: `paddle2onnx --model_dir <ekstraksi> --model_filename inference.pdmodel --params_filename inference.pdiparams --save_file <det.onnx|rec.onnx> --opset_version 11 --enable_onnx_checker True`.
+  5. `libonnxruntime.so` arm64. **Risiko:** ort rc.15 dengan `api-31` mensyaratkan ONNX Runtime >= 1.31, tetapi AAR Maven `com.microsoft.onnxruntime:onnxruntime-android` hanya sampai 1.22.0. Perlu diputuskan di Mac: pakai .so 1.31 arm64 dari sumber resmi, atau turunkan ke `api-22` + AAR 1.22 (bisa gagal kompilasi oar-ocr-core), atau ikuti fallback skill (ort langsung). Jangan mengarang URL.
+  6. Push ke HP: `adb push <file> /data/local/tmp/` lalu `adb shell run-as id.caturo.tahap1a mkdir -p files/ocr` dan `adb shell run-as id.caturo.tahap1a cp /data/local/tmp/<file> files/ocr/<file>`.
+- Langkah uji manual di HP (maksimal 5): pasang APK `--features ocr`, siapkan 4 file di `filesDir/ocr/`, buka aplikasi → "Pilih foto struk" → "Pindai", cek teks per baris + waktu, ulangi mode pesawat.
+- Menunggu verifikasi macOS; kirim error kompilasi/runtime ke sesi ini untuk diperbaiki.

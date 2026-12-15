@@ -8,9 +8,17 @@ export component MainWindow inherits Window {
     in-out property <string> stats;
     in-out property <bool> busy: false;
 
+    in-out property <string> ocr-image-path;
+    in-out property <string> ocr-status: "Pilih foto struk terlebih dahulu.";
+    in-out property <string> ocr-lines;
+    in-out property <string> ocr-stats;
+
     callback pick-model();
     callback send-prompt();
     callback stop-generation();
+    callback pick-receipt();
+    callback scan-receipt();
+    callback stop-ocr();
 
     VerticalLayout {
         padding: 16px;
@@ -63,6 +71,54 @@ export component MainWindow inherits Window {
         }
         Text {
             text: root.stats;
+            wrap: word-wrap;
+            font-size: 13px;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #cccccc;
+        }
+        Text {
+            text: "Uji OCR Struk";
+            font-size: 24px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.ocr-status;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "Foto: " + (root.ocr-image-path == "" ? "belum dipilih" : root.ocr-image-path);
+            wrap: word-wrap;
+            font-size: 12px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: "Pilih foto struk";
+                enabled: !root.busy;
+                clicked => { root.pick-receipt(); }
+            }
+            Button {
+                text: "Pindai";
+                enabled: !root.busy && root.ocr-image-path != "";
+                clicked => { root.scan-receipt(); }
+            }
+            Button {
+                text: "Berhenti OCR";
+                enabled: root.busy;
+                clicked => { root.stop-ocr(); }
+            }
+        }
+        Text { text: "Teks per baris"; }
+        TextEdit {
+            text <=> root.ocr-lines;
+            read-only: true;
+            vertical-stretch: 1;
+        }
+        Text {
+            text: root.ocr-stats;
             wrap: word-wrap;
             font-size: 13px;
         }
