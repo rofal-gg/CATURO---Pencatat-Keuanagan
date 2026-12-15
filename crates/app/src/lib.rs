@@ -54,7 +54,7 @@ mod android_ui {
         path: jni::objects::JString<'_>,
         files_dir: jni::objects::JString<'_>,
     ) {
-        let read = |value: &jni::objects::JString<'_>| {
+        let mut read = |value: &jni::objects::JString<'_>| {
             env.get_string(value)
                 .map(|text| text.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -95,7 +95,7 @@ mod android_ui {
         path: jni::objects::JString<'_>,
         files_dir: jni::objects::JString<'_>,
     ) {
-        let read = |value: &jni::objects::JString<'_>| {
+        let mut read = |value: &jni::objects::JString<'_>| {
             env.get_string(value)
                 .map(|text| text.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -164,7 +164,7 @@ mod android_ui {
     }
 
     fn open_picker(app: slint::android::AndroidApp, method: &'static str) {
-        app.run_on_java_main_thread(Box::new(move || {
+        app.clone().run_on_java_main_thread(Box::new(move || {
             let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
             let Ok(vm) = vm else {
                 eprintln!("JNI VM tidak tersedia");
