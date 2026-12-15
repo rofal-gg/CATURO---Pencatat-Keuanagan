@@ -26,3 +26,26 @@
 - Panduan sudah ada di dalam repo: `PROMPTS.md` (Tahap 0 untuk memeriksa toolchain, Tahap 1A untuk melanjutkan verifikasi) dan `.opencode/skills/rust-android-inti/SKILL.md`. Ikuti `AGENTS.md`: satu tahap per prompt, muat skill yang disebut, verifikasi, lalu catat progres di sini.
 - Bloker Tahap 1A ada di perangkat, bukan di mesin build: `PhoneMaster`/`HiManager_PkgBlackList` (Transsion) meng-uninstall paket sekitar 10 detik setelah pemasangan. Perlu whitelist/nonaktifkan, pasang ulang APK, lalu uji mode pesawat. Pindah ke Mac tidak menyelesaikan ini.
 - `target/`, `*.apk`, dan `.opencode/node_modules/` sengaja tidak dikirim (tercantum di `.gitignore`). Tidak ada path Windows absolut di kode sumber, sehingga source siap untuk macOS.
+
+## Penyiapan lingkungan di MacBook (2026-12-14)
+- Clone diverifikasi: `## master...origin/master`, working tree bersih, `origin` = `https://github.com/rofal-gg/CATURO---Pencatat-Keuanagan.git`. 3 commit terakhir: `900c521`, `2a1fc54`, `cabbc6c`.
+- Mesin: Apple Silicon `arm64`, Darwin 25.5.0, Xcode 26.5 / Apple clang 21, JDK 17.0.18 (Temurin).
+- Terpasang: rustc/cargo 1.100.1 + target `aarch64-linux-android`; cargo-apk2 1.6.0; CMake 4.5.1; Ninja 1.13.2; Android SDK di `~/Library/Android/sdk` dengan platform `android-36`, build-tools `36.0.0`, NDK `30.0.16248370`, adb `36.0.2`, sdkmanager `20.0`.
+- `~/.zshrc` ditambah: `. "$HOME/.cargo/env"`, `ANDROID_HOME`, `ANDROID_SDK_ROOT`, `NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370`, dan `PATH` memuat `$ANDROID_HOME/platform-tools`.
+- Verifikasi (output asli ada di transcript sesi ini): `cargo fmt --all --check` EXIT=0 tanpa output; `cargo clippy -p core -- -D warnings` EXIT=0; `cargo test -p core` 0 test, ok, EXIT=0; `cargo test -p ai` 3 passed / 0 failed, EXIT=0 (tidak ada kegagalan akibat flag Android); `cargo apk2 build -p app --target aarch64-linux-android` EXIT=0.
+- APK: `target/debug/apk/caturo-tahap1a.apk`. Verifikasi kemasan: `16384 lib/arm64-v8a/libapp.so (OK)` = sejajar 16 KB (`Align 0x4000`), `Verification successful`, ditandatangani dengan `$HOME/.android/debug.keystore`.
+- Catatan: cargo-apk2 mencetak peringatan "No activities defined" karena activity didefinisikan lewat `manifest_override` (`crates/app/manifest/AndroidManifest.xml`), bukan metadata Cargo.toml; build tetap berhasil.
+- Kode sumber tidak diubah, tahap mana pun belum dimulai. Menunggu prompt berikutnya.
+
+## Tahap 1A — LLM llama.cpp (lolos di HP, 2026-12-15)
+- Build Mac: `cargo apk2 build -p app --target aarch64-linux-android` EXIT=0; `aapt2 dump permissions` hanya `package: id.caturo.tahap1a` (tanpa INTERNET); `llvm-readelf -l` menunjukkan ketiga segmen LOAD `Align 0x4000`.
+- HP: Infinix X6731B tersambung lewat wireless debugging. Pairing adb dengan port `37561`/kode `823710`, koneksi awal `172.16.15.219:40987`, kemudian port berubah ke `37841`. Setelah debugging terputus, disambung ulang lewat koneksi mDNS + `adb tcpip 5555`; alamat aktif `172.16.15.219:5555`.
+- Dua perbaikan kode diperlukan (keduanya nyata, bukan pelemahan uji):
+  1. `crates/app/java/id/caturo/tahap1a/MainActivity.java`: menambah `static { System.loadLibrary("app"); }`. Sebelumnya pemilihan file memicu `java.lang.UnsatisfiedLinkError: No implementation found for void id.caturo.tahap1a.MainActivity.onModelSelected(java.lang.String)` dan proses crash. `NativeActivity` memuat `libapp.so` lewat `dlopen`, sehingga JNI classloader tidak mendaftarkannya; simbol sudah benar di `.so`.
+  2. `crates/ai/src/lib.rs`: `resident_mb()` diubah ke `#[cfg(any(target_os = "linux", target_os = "android"))]`. Di Android `target_os = "android"`, sehingga sebelumnya RAM selalu 0 MB meskipun `VmRSS` proses 197 MB.
+- Verifikasi ulang setelah perbaikan: `cargo fmt --all --check` EXIT=0; `cargo clippy -p core -- -D warnings` EXIT=0; `cargo test -p core` 0 test ok; `cargo test -p ai` 3 passed / 0 failed; `cargo apk2 build` EXIT=0.
+- Uji teknis `tiny-test-Q2_K.gguf`: alur pilih file → prompt → jawaban berjalan; status `Selesai: 128 token dalam 0.5 detik`, `271.76 token/detik | RAM 196 MB | 128 token | 471 ms`. Jawaban acak sesuai model uji.
+- Uji nyata `Qwen2.5-1.5B-Instruct Q4_K_M` (1,12 GB, repo resmi `Qwen/Qwen2.5-1.5B-Instruct-GGUF`, Apache-2.0): status `Selesai: 36 token dalam 5.3 detik`; jawaban: "Anggaran adalah daftar atau rencana biaya yang ditetapkan untuk suatu organisasi, proyek, atau keperluan tertentu."; `6.79 token/detik | RAM 1286 MB | 36 token | 5303 ms`. Tidak ada crash aplikasi.
+- Mode pesawat: diaktifkan via adb (`settings put global airplane_mode_on 1` + broadcast `AIRPLANE_MODE`), Wi-Fi dinyalakan kembali agar adb tetap tersambung; koneksi sempat putus dan dipulihkan. Pengguna mengonfirmasi sudah menguji sendiri dalam mode offline dan semua berjalan baik.
+- `PhoneMaster`/`HiManager_PkgBlackList` tidak meng-uninstall paket selama sesi ini (`pm path id.caturo.tahap1a` tetap ada). Bloker lama belum diberi whitelist secara permanen; tetap disarankan.
+- Belum diuji: 10 pertanyaan kualitas jawaban, build release + keystore (Tahap 13), dan uji ulang mode pesawat yang direkam sendiri oleh sesi ini (kriteria diterima lewat konfirmasi pengguna). Perubahan kode belum di-commit. Menunggu prompt berikutnya.

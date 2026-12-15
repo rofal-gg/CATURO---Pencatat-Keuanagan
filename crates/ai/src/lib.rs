@@ -244,7 +244,7 @@ fn take_valid_utf8(pending: &mut Vec<u8>) -> Option<String> {
 }
 
 pub fn resident_mb() -> u64 {
-    #[cfg(target_os = "linux")]
+    #[cfg(any(target_os = "linux", target_os = "android"))]
     {
         if let Ok(status) = std::fs::read_to_string("/proc/self/status") {
             for line in status.lines() {

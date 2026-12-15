@@ -7,6 +7,10 @@ import android.os.Bundle;
 public class MainActivity extends NativeActivity {
     static MainActivity instance;
 
+    static {
+        System.loadLibrary("app");
+    }
+
     public native void onModelSelected(String path);
 
     public static void pick() {
