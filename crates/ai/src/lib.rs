@@ -166,7 +166,7 @@ impl ReceiptOcr for PpOcrReceiptOcr {
                         continue;
                     }
                     on_line(&text);
-                    lines.push(text);
+                    lines.push(text.to_string());
                 }
             }
         }
@@ -282,7 +282,7 @@ fn wav_pcm(bytes: &[u8]) -> Result<&[u8], String> {
 mod vosk_ffi {
     use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
 
-    extern "C" {
+    unsafe extern "C" {
         fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
         fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
         fn dlclose(handle: *mut c_void) -> c_int;
