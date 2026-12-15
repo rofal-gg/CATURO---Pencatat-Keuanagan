@@ -96,3 +96,14 @@
 - Verifikasi via SSH macOS (wrapper `zsh -lic` + `export ANDROID_NDK_ROOT=$NDK_HOME`): `cargo fmt --all --check` EXIT=0; `cargo clippy -p core -- -D warnings` EXIT=0; `cargo test -p core` EXIT=0; `cargo test -p ai` 5 passed / 0 failed EXIT=0; `cargo apk2 build -p app --target aarch64-linux-android` EXIT=0 dengan `Verification successful`; `aapt2 dump permissions` hanya `android.permission.RECORD_AUDIO` (tanpa INTERNET); `llvm-readelf -l` ketiga segmen LOAD `Align 0x4000`.
 - Catatan lingkungan: `zsh -l -c` tidak memuat `.zshrc` karena non-interaktif, sehingga `ANDROID_HOME`/`NDK_HOME` kosong dan cargo-apk2 meminta `ANDROID_NDK_ROOT`. Wrapper benar: `zsh -lic '<perintah> && export ANDROID_NDK_ROOT=$NDK_HOME && ...'`. Skill `remote-macos-build` masih memakai `zsh -l -c` dan perlu diperbarui.
 - Belum diuji: build dengan `--features ocr` dan `--features stt` (implementasi nyata, bukan mock), uji di HP, serta kriteria penerimaan Tahap 1B/1C.
+
+## Uji build feature OCR/STT (2026-12-15)
+- Error baru dari build feature: `crates/ai/src/lib.rs:174` `Vec<Arc<str>>` vs `Vec<String>` (E0308) dan `:285` `extern "C"` harus `unsafe extern "C"` di edisi 2024 (E0380). Perbaikan: `lines.push(text.to_string())` dan `unsafe extern "C"`. Commit `78cd000` di-push.
+- Build macOS via SSH (`zsh -lic` + `export ANDROID_NDK_ROOT=$NDK_HOME`), semua `Verification successful` dan `16384 lib/arm64-v8a/libapp.so (OK)`:
+  - `cargo apk2 build -p app --target aarch64-linux-android --features stt` → sukses
+  - `cargo apk2 build -p app --target aarch64-linux-android --features ocr` → sukses
+  - `cargo apk2 build -p app --target aarch64-linux-android --features ocr,stt` → sukses (APK akhir, 448 MB)
+- Verifikasi ulang: `cargo fmt --all --check` EXIT=0; `cargo clippy -p core -- -D warnings` EXIT=0; `cargo test -p core` EXIT=0; `cargo test -p ai` 5 passed EXIT=0; `cargo test -p ai --features ocr,stt` 5 passed EXIT=0; `aapt2 dump permissions` hanya `RECORD_AUDIO` (tanpa INTERNET).
+- Catatan: risiko `ort rc.15` + `api-31` (butuh ONNX Runtime >=1.31) tidak muncul saat kompilasi karena `load-dynamic`; tetap harus dibuktikan di HP dengan `libonnxruntime.so` yang sesuai.
+- **Uji HP belum bisa dilakukan**: tidak ada perangkat di `adb devices` di Mac; `adb connect 172.16.15.219:5555` gagal `No route to host` (Mac di jaringan 172.16.13.x, HP di 172.16.15.x). Windows bisa menjangkau port 5555 HP (`Test-NetConnection` True), tetapi tidak ada biner `adb` di Windows/WSL maupun untuk tool REA (`REA_ADB_PATH` belum diset).
+- Perlu pengguna: sambungkan HP ke jaringan yang sama dengan Mac (atau berikan alamat/IP wireless debugging yang terjangkau Mac), atau sediakan biner adb Windows, agar `adb install -r`, uji OCR/STT, dan 20 kalimat STT bisa dijalankan. Kriteria 1B/1C dengan demikian **belum terpenuhi**.
