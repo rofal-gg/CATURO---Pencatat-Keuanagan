@@ -3,7 +3,7 @@ slint::include_modules!();
 #[cfg(target_os = "android")]
 mod android_ui {
     use super::*;
-    use ai::{ChatModel, ReceiptOcr};
+    use ai::{ChatModel, ReceiptOcr, SpeechToText};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock};
 
@@ -11,6 +11,7 @@ mod android_ui {
     static STOP: OnceLock<Mutex<Option<Arc<AtomicBool>>>> = OnceLock::new();
     static OCR_STOP: OnceLock<Mutex<Option<Arc<AtomicBool>>>> = OnceLock::new();
     static OCR_DIR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
+    static STT_DIR: OnceLock<Mutex<Option<String>>> = OnceLock::new();
     static RUNNING: AtomicBool = AtomicBool::new(false);
 
     fn show(weak: slint::Weak<MainWindow>, action: impl FnOnce(&MainWindow) + Send + 'static) {
@@ -87,6 +88,81 @@ mod android_ui {
         }
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onAudioReady(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        path: jni::objects::JString<'_>,
+        files_dir: jni::objects::JString<'_>,
+    ) {
+        let read = |value: &jni::objects::JString<'_>| {
+            env.get_string(value)
+                .map(|text| text.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        };
+        let audio = read(&path);
+        let base = read(&files_dir);
+        if !audio.is_empty() && !base.is_empty() {
+            if let Some(slot) = STT_DIR.get() {
+                if let Ok(mut guard) = slot.lock() {
+                    guard.replace(format!("{base}/stt"));
+                }
+            }
+        }
+        let weak = WINDOW
+            .get()
+            .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()));
+        if let Some(weak) = weak {
+            show(weak, move |window| {
+                if let Some(reason) = audio.strip_prefix("ERROR: ") {
+                    window.set_stt_status(format!("Gagal: {reason}").into());
+                } else {
+                    window.set_stt_audio_path(audio.into());
+                    window.set_stt_transcript("".into());
+                    window.set_stt_stats("".into());
+                    window.set_stt_status("Rekam siap. Tekan Transkripkan.".into());
+                }
+            });
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onMicPermission(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        granted: bool,
+    ) {
+        let weak = WINDOW
+            .get()
+            .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()));
+        if let Some(weak) = weak {
+            let message = if granted {
+                "Izin mikrofon diberikan."
+            } else {
+                "Izin mikrofon ditolak."
+            };
+            show(weak, move |window| window.set_stt_status(message.into()));
+        }
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onSttStatus(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        value: jni::objects::JString<'_>,
+    ) {
+        let text = env
+            .get_string(&value)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let weak = WINDOW
+            .get()
+            .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()));
+        if let Some(weak) = weak {
+            show(weak, move |window| window.set_stt_status(text.into()));
+        }
+    }
+
     fn open_picker(app: slint::android::AndroidApp, method: &'static str) {
         app.run_on_java_main_thread(Box::new(move || {
             let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) };
@@ -127,6 +203,7 @@ mod android_ui {
         STOP.get_or_init(Default::default);
         OCR_STOP.get_or_init(Default::default);
         OCR_DIR.get_or_init(Default::default);
+        STT_DIR.get_or_init(Default::default);
 
         let picker_app = app.clone();
         window.on_pick_model(move || open_picker(picker_app.clone(), "pick"));
@@ -261,6 +338,72 @@ mod android_ui {
                     window.set_busy(false);
                     window.set_ocr_status(message.into());
                     window.set_ocr_stats(stats.into());
+                });
+            });
+        });
+
+        let mic_app = app.clone();
+        window.on_request_mic(move || open_picker(mic_app.clone(), "requestMic"));
+
+        let record_app = app.clone();
+        window.on_start_record(move || open_picker(record_app.clone(), "startRecord"));
+
+        let record_app = app.clone();
+        window.on_stop_record(move || open_picker(record_app.clone(), "stopRecord"));
+
+        let weak = window.as_weak();
+        window.on_transcribe(move || {
+            let Some(window) = weak.upgrade() else {
+                return;
+            };
+            if RUNNING.swap(true, Ordering::SeqCst) {
+                window.set_stt_status("Proses lain masih berjalan.".into());
+                return;
+            }
+            let audio = window.get_stt_audio_path().to_string();
+            let base = STT_DIR
+                .get()
+                .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone()))
+                .unwrap_or_default();
+            if audio.is_empty() || base.is_empty() {
+                RUNNING.store(false, Ordering::SeqCst);
+                window.set_stt_status("Rekam suara dan siapkan model Vosk terlebih dahulu.".into());
+                return;
+            }
+            window.set_busy(true);
+            window.set_stt_transcript("".into());
+            window.set_stt_stats("".into());
+            window.set_stt_status("Mengubah suara menjadi teks…".into());
+
+            let weak = window.as_weak();
+            std::thread::spawn(move || {
+                #[cfg(feature = "stt")]
+                let engine: Box<dyn SpeechToText> = Box::new(ai::VoskSpeechToText);
+                #[cfg(not(feature = "stt"))]
+                let engine: Box<dyn SpeechToText> = Box::new(ai::MockSpeechToText);
+
+                let model_dir = format!("{base}/model");
+                let library = format!("{base}/libvosk.so");
+                let result = engine.transcribe(&audio, &model_dir, &library);
+                let message = match &result {
+                    Ok(value) => format!("Selesai: {} karakter.", value.text.chars().count()),
+                    Err(reason) => format!("Gagal: {reason}"),
+                };
+                let stats = match &result {
+                    Ok(value) => format!("{} ms", value.elapsed_ms),
+                    Err(_) => String::new(),
+                };
+                let transcript = match result {
+                    Ok(value) => value.text,
+                    Err(_) => String::new(),
+                };
+                let weak = weak.clone();
+                show(weak, move |window| {
+                    RUNNING.store(false, Ordering::SeqCst);
+                    window.set_busy(false);
+                    window.set_stt_transcript(transcript.into());
+                    window.set_stt_status(message.into());
+                    window.set_stt_stats(stats.into());
                 });
             });
         });

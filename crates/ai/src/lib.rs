@@ -178,6 +178,226 @@ impl ReceiptOcr for PpOcrReceiptOcr {
     }
 }
 
+#[derive(Debug, Clone)]
+pub struct Transcription {
+    pub text: String,
+    pub elapsed_ms: u128,
+}
+
+pub trait SpeechToText: Send + Sync {
+    fn transcribe(
+        &self,
+        wav_path: &str,
+        model_dir: &str,
+        lib_path: &str,
+    ) -> Result<Transcription, String>;
+}
+
+pub struct MockSpeechToText;
+
+impl SpeechToText for MockSpeechToText {
+    fn transcribe(
+        &self,
+        _wav_path: &str,
+        _model_dir: &str,
+        _lib_path: &str,
+    ) -> Result<Transcription, String> {
+        let started = Instant::now();
+        Ok(Transcription {
+            text: "satu dua tiga empat lima".to_string(),
+            elapsed_ms: started.elapsed().as_millis(),
+        })
+    }
+}
+
+#[cfg(feature = "stt")]
+pub struct VoskSpeechToText;
+
+#[cfg(feature = "stt")]
+impl SpeechToText for VoskSpeechToText {
+    fn transcribe(
+        &self,
+        wav_path: &str,
+        model_dir: &str,
+        lib_path: &str,
+    ) -> Result<Transcription, String> {
+        let wav = std::fs::read(wav_path).map_err(|e| format!("Rekam suara tidak dibaca: {e}"))?;
+        let pcm = wav_pcm(&wav)?;
+        let api = vosk_ffi::VoskApi::load(lib_path)?;
+        let started = Instant::now();
+        let text = api.transcribe(pcm, model_dir)?;
+        Ok(Transcription {
+            text,
+            elapsed_ms: started.elapsed().as_millis(),
+        })
+    }
+}
+
+#[cfg(feature = "stt")]
+fn read_u16(bytes: &[u8], at: usize) -> Option<u16> {
+    let raw = bytes.get(at..at + 2)?;
+    Some(u16::from_le_bytes([raw[0], raw[1]]))
+}
+
+#[cfg(feature = "stt")]
+fn read_u32(bytes: &[u8], at: usize) -> Option<u32> {
+    let raw = bytes.get(at..at + 4)?;
+    Some(u32::from_le_bytes([raw[0], raw[1], raw[2], raw[3]]))
+}
+
+#[cfg(feature = "stt")]
+fn wav_pcm(bytes: &[u8]) -> Result<&[u8], String> {
+    if bytes.len() < 44 || &bytes[0..4] != b"RIFF" || &bytes[8..12] != b"WAVE" {
+        return Err("File bukan WAV PCM".to_string());
+    }
+    let mut pos = 12usize;
+    while pos + 8 <= bytes.len() {
+        let id = &bytes[pos..pos + 4];
+        let size = read_u32(bytes, pos + 4).ok_or("Header WAV terpotong")? as usize;
+        let start = pos + 8;
+        if start + size > bytes.len() {
+            break;
+        }
+        if id == b"fmt " {
+            if size < 16 {
+                return Err("Header fmt WAV terlalu pendek".to_string());
+            }
+            let channels = read_u16(bytes, start + 2).ok_or("Header fmt terpotong")?;
+            let rate = read_u32(bytes, start + 4).ok_or("Header fmt terpotong")?;
+            let bits = read_u16(bytes, start + 14).ok_or("Header fmt terpotong")?;
+            if channels != 1 || rate != 16_000 || bits != 16 {
+                return Err(format!(
+                    "Audio harus PCM 16 kHz mono 16 bit (dapat {rate} Hz, {channels} kanal, {bits} bit)"
+                ));
+            }
+        } else if id == b"data" {
+            return Ok(&bytes[start..start + size]);
+        }
+        pos = start + size + (size % 2);
+    }
+    Err("Chunk data WAV tidak ditemukan".to_string())
+}
+
+#[cfg(feature = "stt")]
+mod vosk_ffi {
+    use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
+
+    extern "C" {
+        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
+        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+        fn dlclose(handle: *mut c_void) -> c_int;
+    }
+
+    pub struct VoskApi {
+        handle: *mut c_void,
+        model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
+        model_free: unsafe extern "C" fn(*mut c_void),
+        recognizer_new: unsafe extern "C" fn(*mut c_void, c_float) -> *mut c_void,
+        recognizer_free: unsafe extern "C" fn(*mut c_void),
+        accept: unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int,
+        final_result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
+        set_log_level: unsafe extern "C" fn(c_int),
+    }
+
+    impl VoskApi {
+        pub fn load(path: &str) -> Result<Self, String> {
+            let name = CString::new(path).map_err(|_| "Path libvosk.so tidak valid".to_string())?;
+            let handle = unsafe { dlopen(name.as_ptr(), 2) };
+            if handle.is_null() {
+                return Err("libvosk.so gagal dimuat".to_string());
+            }
+            let symbol = |label: &str| -> Result<*mut c_void, String> {
+                let c_label = CString::new(label).unwrap();
+                let ptr = unsafe { dlsym(handle, c_label.as_ptr()) };
+                if ptr.is_null() {
+                    Err(format!("Simbol Vosk tidak ada: {label}"))
+                } else {
+                    Ok(ptr)
+                }
+            };
+            let built = (|| {
+                Ok(Self {
+                    handle,
+                    model_new: unsafe { std::mem::transmute(symbol("vosk_model_new")?) },
+                    model_free: unsafe { std::mem::transmute(symbol("vosk_model_free")?) },
+                    recognizer_new: unsafe { std::mem::transmute(symbol("vosk_recognizer_new")?) },
+                    recognizer_free: unsafe {
+                        std::mem::transmute(symbol("vosk_recognizer_free")?)
+                    },
+                    accept: unsafe {
+                        std::mem::transmute(symbol("vosk_recognizer_accept_waveform")?)
+                    },
+                    final_result: unsafe {
+                        std::mem::transmute(symbol("vosk_recognizer_final_result")?)
+                    },
+                    set_log_level: unsafe { std::mem::transmute(symbol("vosk_set_log_level")?) },
+                })
+            })();
+            if built.is_err() {
+                unsafe { dlclose(handle) };
+            }
+            built
+        }
+
+        pub fn transcribe(&self, pcm: &[u8], model_dir: &str) -> Result<String, String> {
+            let directory =
+                CString::new(model_dir).map_err(|_| "Path model tidak valid".to_string())?;
+            unsafe { (self.set_log_level)(-1) };
+            let model = unsafe { (self.model_new)(directory.as_ptr()) };
+            if model.is_null() {
+                return Err("Model Vosk gagal dimuat".to_string());
+            }
+            let recognizer = unsafe { (self.recognizer_new)(model, 16_000.0) };
+            if recognizer.is_null() {
+                unsafe { (self.model_free)(model) };
+                return Err("Recognizer Vosk gagal dibuat".to_string());
+            }
+            for chunk in pcm.chunks(4096) {
+                let status = unsafe {
+                    (self.accept)(
+                        recognizer,
+                        chunk.as_ptr().cast::<c_char>(),
+                        chunk.len() as c_int,
+                    )
+                };
+                if status < 0 {
+                    unsafe {
+                        (self.recognizer_free)(recognizer);
+                        (self.model_free)(model);
+                    }
+                    return Err("Audio gagal diproses Vosk".to_string());
+                }
+            }
+            let raw = unsafe { (self.final_result)(recognizer) };
+            let text = if raw.is_null() {
+                String::new()
+            } else {
+                let json = unsafe { CStr::from_ptr(raw) }
+                    .to_string_lossy()
+                    .into_owned();
+                let value: serde_json::Value = serde_json::from_str(&json)
+                    .map_err(|e| format!("Hasil Vosk tidak valid: {e}"))?;
+                value
+                    .get("text")
+                    .and_then(|item| item.as_str())
+                    .unwrap_or("")
+                    .to_string()
+            };
+            unsafe {
+                (self.recognizer_free)(recognizer);
+                (self.model_free)(model);
+            }
+            Ok(text)
+        }
+    }
+
+    impl Drop for VoskApi {
+        fn drop(&mut self) {
+            unsafe { dlclose(self.handle) };
+        }
+    }
+}
+
 #[cfg(feature = "llm")]
 pub struct LlamaChatModel;
 
@@ -406,6 +626,14 @@ mod tests {
         pending.extend_from_slice(&[0x98, 0x80, b'o']);
         assert_eq!(take_valid_utf8(&mut pending), Some("😀o".to_string()));
         assert!(pending.is_empty());
+    }
+
+    #[test]
+    fn mock_stt_returns_transcript() {
+        let result = MockSpeechToText
+            .transcribe("tidak dipakai", "tidak dipakai", "tidak dipakai")
+            .unwrap();
+        assert_eq!(result.text, "satu dua tiga empat lima");
     }
 
     #[test]

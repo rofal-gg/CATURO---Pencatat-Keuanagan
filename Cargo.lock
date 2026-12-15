@@ -162,6 +162,7 @@ dependencies = [
  "llama-cpp-2",
  "oar-ocr",
  "ort",
+ "serde_json",
 ]
 
 [[package]]

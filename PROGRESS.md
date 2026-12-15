@@ -71,3 +71,20 @@
   6. Push ke HP: `adb push <file> /data/local/tmp/` lalu `adb shell run-as id.caturo.tahap1a mkdir -p files/ocr` dan `adb shell run-as id.caturo.tahap1a cp /data/local/tmp/<file> files/ocr/<file>`.
 - Langkah uji manual di HP (maksimal 5): pasang APK `--features ocr`, siapkan 4 file di `filesDir/ocr/`, buka aplikasi → "Pilih foto struk" → "Pindai", cek teks per baris + waktu, ulangi mode pesawat.
 - Menunggu verifikasi macOS; kirim error kompilasi/runtime ke sesi ini untuk diperbaiki.
+
+## Tahap 1C — STT Vosk (KODE DITULIS, BELUM DIVERIFIKASI, 2026-12-15)
+- Skill dimuat: ai-offline, rust-android-inti, verifikasi-tahap. Ditanya dulu soal model Vosk Indonesia; jawaban pengguna: **belum punya** → pakai urutan ke-2 sesuai skill.
+- Sumber model (sudah diverifikasi): repo `bookbot-kids/speech-recognizer-bahasa-indonesian`, lisensi **Apache-2.0** (tertera di GitHub API). Model: `speech_recognizer/android/models/src/main/assets/model-id-id/` (berisi `am/`, `conf/`, `graph/`; perlu `git lfs pull`). **Model dilatih dari suara anak**, akurasi suara dewasa bisa buruk.
+- Pustaka native: AAR resmi `com.alphacephei:vosk-android:0.3.75` dari Maven Central — sudah diverifikasi berisi `jni/arm64-v8a/libvosk.so`. Audio WAV PCM 16 kHz mono 16 bit.
+- Perubahan kode:
+  - `crates/ai/src/lib.rs`: trait `SpeechToText`, `Transcription`, `MockSpeechToText`, `VoskSpeechToText` (feature `stt`), FFI `dlopen`/`dlsym` ke API C Vosk resmi (`vosk_api.h`), parser WAV tanpa crate, parsing JSON `text` via serde_json. 1 unit test mock.
+  - `crates/ai/Cargo.toml`: `cargo add serde_json@1 --optional -p ai`; feature `stt = ["dep:serde_json"]`; `Cargo.lock` diperbarui.
+  - `crates/app/Cargo.toml`: feature `stt = ["ai/stt"]`.
+  - `crates/app/ui/app.slint`: bagian uji STT (izin mikrofon, mulai/stop rekam, transkripkan, transkrip, statistik).
+  - `crates/app/src/lib.rs`: JNI `onAudioReady`, `onMicPermission`, `onSttStatus`; worker transkrip di thread; `RUNNING` mencegah LLM/OCR/STT bersamaan.
+  - `crates/app/java/id/caturo/tahap1a/MicRecorder.java` (baru): `AudioRecord` 16 kHz mono 16 bit → WAV di `filesDir/audio/rekam.wav`, header ditulis saat stop. `MainActivity.java`: `requestMic()`, `startRecord()`, `stopRecord()`, `onRequestPermissionsResult`.
+  - Manifest: `RECORD_AUDIO` + `uses-feature microphone` (required=false). **INTERNET/CAMERA tetap tidak ada.**
+- Static check di Windows: `cargo fmt --all --check` EXIT=0. Belum dijalankan: clippy, test, apk2 build `--features stt`, aapt2, adb.
+- Penyiapan di HP: `libvosk.so` dari AAR → `filesDir/stt/libvosk.so`; folder model `model-id-id/` (isinya `am/`, `conf/`, `graph/`) → `filesDir/stt/model/`. Pakai `adb push` ke `/data/local/tmp/` lalu `adb shell run-as id.caturo.tahap1a ... cp`.
+- Kriteria Tahap 1C **belum terpenuhi di sini**: uji 20 kalimat rekaman sendiri harus dilakukan di HP dan laporkan berapa yang nominalnya benar. **Di bawah 16 dari 20 → ganti ke pilihan ke-3 skill: whisper.cpp (`whisper-rs`, model base/small, language "id").**
+- Menunggu verifikasi macOS + hasil uji 20 kalimat; kirim error ke sesi ini untuk diperbaiki.

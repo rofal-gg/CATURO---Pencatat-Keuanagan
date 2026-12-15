@@ -2,6 +2,7 @@ package id.caturo.tahap1a;
 
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.os.Bundle;
 
 public class MainActivity extends NativeActivity {
@@ -15,12 +16,46 @@ public class MainActivity extends NativeActivity {
 
     public native void onImageSelected(String path, String filesDir);
 
+    public native void onAudioReady(String path, String filesDir);
+
+    public native void onMicPermission(boolean granted);
+
+    public native void onSttStatus(String message);
+
     public static void pick() {
         ModelPicker.pick();
     }
 
     public static void pickPhoto() {
         PhotoPicker.pickPhoto();
+    }
+
+    public static void requestMic() {
+        if (instance != null) {
+            MicRecorder.requestPermission(instance);
+        }
+    }
+
+    public static void startRecord() {
+        if (instance == null) {
+            return;
+        }
+        try {
+            MicRecorder.start(instance);
+        } catch (Exception error) {
+            String message = error.getMessage();
+            instance.onSttStatus("ERROR: " + (message == null ? "gagal merekam" : message));
+        }
+    }
+
+    public static void stopRecord() {
+        if (instance == null) {
+            return;
+        }
+        String path = MicRecorder.stop(instance);
+        if (path != null) {
+            instance.onAudioReady(path, instance.getFilesDir().getAbsolutePath());
+        }
     }
 
     @Override
@@ -37,6 +72,16 @@ public class MainActivity extends NativeActivity {
         }
         if (requestCode == PhotoPicker.REQUEST_PICK_PHOTO && resultCode == RESULT_OK && data != null) {
             PhotoPicker.handleResult(this, data.getData());
+        }
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == MicRecorder.REQUEST_MIC) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            onMicPermission(granted);
         }
     }
 }

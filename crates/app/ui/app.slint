@@ -13,12 +13,22 @@ export component MainWindow inherits Window {
     in-out property <string> ocr-lines;
     in-out property <string> ocr-stats;
 
+    in-out property <string> stt-audio-path;
+    in-out property <string> stt-status: "Izinkan mikrofon lalu rekam suara.";
+    in-out property <string> stt-transcript;
+    in-out property <string> stt-stats;
+    in-out property <bool> recording: false;
+
     callback pick-model();
     callback send-prompt();
     callback stop-generation();
     callback pick-receipt();
     callback scan-receipt();
     callback stop-ocr();
+    callback request-mic();
+    callback start-record();
+    callback stop-record();
+    callback transcribe();
 
     VerticalLayout {
         padding: 16px;
@@ -119,6 +129,65 @@ export component MainWindow inherits Window {
         }
         Text {
             text: root.ocr-stats;
+            wrap: word-wrap;
+            font-size: 13px;
+        }
+
+        Rectangle {
+            height: 1px;
+            background: #cccccc;
+        }
+        Text {
+            text: "Uji STT Offline";
+            font-size: 24px;
+            font-weight: 700;
+        }
+        Text {
+            text: root.stt-status;
+            wrap: word-wrap;
+        }
+        Text {
+            text: "Audio: " + (root.stt-audio-path == "" ? "belum direkam" : root.stt-audio-path);
+            wrap: word-wrap;
+            font-size: 12px;
+        }
+        HorizontalLayout {
+            spacing: 8px;
+            Button {
+                text: "Izinkan mikrofon";
+                enabled: !root.busy;
+                clicked => { root.request-mic(); }
+            }
+            Button {
+                text: "Mulai rekam";
+                enabled: !root.busy && !root.recording;
+                clicked => {
+                    root.recording = true;
+                    root.start-record();
+                }
+            }
+            Button {
+                text: "Stop rekam";
+                enabled: root.recording;
+                clicked => {
+                    root.recording = false;
+                    root.stop-record();
+                }
+            }
+            Button {
+                text: "Transkripkan";
+                enabled: !root.busy && root.stt-audio-path != "";
+                clicked => { root.transcribe(); }
+            }
+        }
+        Text { text: "Transkrip"; }
+        TextEdit {
+            text <=> root.stt-transcript;
+            read-only: true;
+            vertical-stretch: 1;
+        }
+        Text {
+            text: root.stt-stats;
             wrap: word-wrap;
             font-size: 13px;
         }
