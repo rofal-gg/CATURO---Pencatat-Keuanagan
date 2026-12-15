@@ -88,3 +88,11 @@
 - Penyiapan di HP: `libvosk.so` dari AAR → `filesDir/stt/libvosk.so`; folder model `model-id-id/` (isinya `am/`, `conf/`, `graph/`) → `filesDir/stt/model/`. Pakai `adb push` ke `/data/local/tmp/` lalu `adb shell run-as id.caturo.tahap1a ... cp`.
 - Kriteria Tahap 1C **belum terpenuhi di sini**: uji 20 kalimat rekaman sendiri harus dilakukan di HP dan laporkan berapa yang nominalnya benar. **Di bawah 16 dari 20 → ganti ke pilihan ke-3 skill: whisper.cpp (`whisper-rs`, model base/small, language "id").**
 - Menunggu verifikasi macOS + hasil uji 20 kalimat; kirim error ke sesi ini untuk diperbaiki.
+
+## Perbaikan kompilasi pasca-1B/1C (2026-12-15)
+- Error dari `cargo apk2 build -p app --target aarch64-linux-android` (feature default `llm`): `let read` tidak mutable di `crates/app/src/lib.rs:57` dan `:98` (E0596), serta `app` dipindahkan ke closure `move` di `open_picker` (`:167`, E0505).
+- Perbaikan: `let mut read` pada dua callback JNI; `app.clone().run_on_java_main_thread(...)` agar pinjaman dan pemilik terpisah. Tidak ada perubahan logika atau feature.
+- Commit `56bff90` di-push ke `origin/master`; Mac di-`pull --rebase` ke commit yang sama.
+- Verifikasi via SSH macOS (wrapper `zsh -lic` + `export ANDROID_NDK_ROOT=$NDK_HOME`): `cargo fmt --all --check` EXIT=0; `cargo clippy -p core -- -D warnings` EXIT=0; `cargo test -p core` EXIT=0; `cargo test -p ai` 5 passed / 0 failed EXIT=0; `cargo apk2 build -p app --target aarch64-linux-android` EXIT=0 dengan `Verification successful`; `aapt2 dump permissions` hanya `android.permission.RECORD_AUDIO` (tanpa INTERNET); `llvm-readelf -l` ketiga segmen LOAD `Align 0x4000`.
+- Catatan lingkungan: `zsh -l -c` tidak memuat `.zshrc` karena non-interaktif, sehingga `ANDROID_HOME`/`NDK_HOME` kosong dan cargo-apk2 meminta `ANDROID_NDK_ROOT`. Wrapper benar: `zsh -lic '<perintah> && export ANDROID_NDK_ROOT=$NDK_HOME && ...'`. Skill `remote-macos-build` masih memakai `zsh -l -c` dan perlu diperbarui.
+- Belum diuji: build dengan `--features ocr` dan `--features stt` (implementasi nyata, bukan mock), uji di HP, serta kriteria penerimaan Tahap 1B/1C.
