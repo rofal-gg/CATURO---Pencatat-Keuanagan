@@ -68,6 +68,10 @@ public class MainActivity extends NativeActivity {
         super.onCreate(savedInstanceState);
         instance = this;
         testImage = getIntent().getStringExtra("caturo_test_image");
+        String testAudio = getIntent().getStringExtra("caturo_test_audio");
+        if (testAudio != null && !testAudio.isEmpty()) {
+            onAudioReady(testAudio, getFilesDir().getAbsolutePath());
+        }
     }
 
     @Override
