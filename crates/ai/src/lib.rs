@@ -229,8 +229,8 @@ impl SpeechToText for SherpaSpeechToText {
         let dir = Path::new(model_dir);
         let pick = |contains: &str, suffix: &str| -> Result<String, String> {
             let mut found = Vec::new();
-            let entries = std::fs::read_dir(dir)
-                .map_err(|e| format!("Folder model tidak dibaca: {e}"))?;
+            let entries =
+                std::fs::read_dir(dir).map_err(|e| format!("Folder model tidak dibaca: {e}"))?;
             for entry in entries.flatten() {
                 let name = entry.file_name().to_string_lossy().into_owned();
                 if name.contains(contains) && name.ends_with(suffix) {

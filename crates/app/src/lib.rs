@@ -367,7 +367,9 @@ mod android_ui {
                 .unwrap_or_default();
             if audio.is_empty() || base.is_empty() {
                 RUNNING.store(false, Ordering::SeqCst);
-                window.set_stt_status("Rekam suara dan siapkan model sherpa-onnx terlebih dahulu.".into());
+                window.set_stt_status(
+                    "Rekam suara dan siapkan model sherpa-onnx terlebih dahulu.".into(),
+                );
                 return;
             }
             window.set_busy(true);
