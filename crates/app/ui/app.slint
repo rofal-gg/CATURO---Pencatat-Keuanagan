@@ -30,169 +30,191 @@ export component MainWindow inherits Window {
     callback stop-record();
     callback transcribe();
 
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-        Text {
-            text: "Uji LLM Offline";
-            font-size: 24px;
-            font-weight: 700;
-        }
-        Text {
-            text: root.status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Model: " + (root.model-path == "" ? "belum dipilih" : root.model-path);
-            wrap: word-wrap;
-            font-size: 12px;
-        }
-        HorizontalLayout {
-            spacing: 8px;
+    Flickable {
+        viewport-width: root.width;
+        viewport-height: 1780px;
+
+        VerticalLayout {
+            width: root.width;
+            height: 1780px;
+            padding: 16px;
+            spacing: 10px;
+
+            Text {
+                text: "Uji LLM Offline";
+                font-size: 24px;
+                font-weight: 700;
+                height: 32px;
+            }
+            Text {
+                text: root.status;
+                wrap: word-wrap;
+                height: 44px;
+            }
+            Text {
+                text: "Model: " + (root.model-path == "" ? "belum dipilih" : root.model-path);
+                wrap: word-wrap;
+                font-size: 12px;
+                height: 44px;
+            }
             Button {
                 text: "Pilih file GGUF";
                 enabled: !root.busy;
+                height: 44px;
                 clicked => { root.pick-model(); }
             }
-        }
-        Text { text: "Prompt"; }
-        LineEdit {
-            text <=> root.prompt;
-            enabled: !root.busy;
-        }
-        HorizontalLayout {
-            spacing: 8px;
-            Button {
-                text: "Kirim";
-                enabled: !root.busy && root.model-path != "" && root.prompt != "";
-                clicked => { root.send-prompt(); }
+            Text { text: "Prompt"; height: 24px; }
+            LineEdit {
+                text <=> root.prompt;
+                enabled: !root.busy;
+                height: 48px;
             }
-            Button {
-                text: "Berhenti";
-                enabled: root.busy;
-                clicked => { root.stop-generation(); }
+            HorizontalLayout {
+                spacing: 8px;
+                height: 44px;
+                Button {
+                    text: "Kirim";
+                    enabled: !root.busy && root.model-path != "" && root.prompt != "";
+                    clicked => { root.send-prompt(); }
+                }
+                Button {
+                    text: "Berhenti";
+                    enabled: root.busy;
+                    clicked => { root.stop-generation(); }
+                }
             }
-        }
-        Text { text: "Jawaban"; }
-        TextEdit {
-            text <=> root.answer;
-            read-only: true;
-            vertical-stretch: 1;
-        }
-        Text {
-            text: root.stats;
-            wrap: word-wrap;
-            font-size: 13px;
-        }
+            Text { text: "Jawaban"; height: 24px; }
+            TextEdit {
+                text <=> root.answer;
+                read-only: true;
+                height: 150px;
+            }
+            Text {
+                text: root.stats;
+                wrap: word-wrap;
+                font-size: 13px;
+                height: 40px;
+            }
 
-        Rectangle {
-            height: 1px;
-            background: #cccccc;
-        }
-        Text {
-            text: "Uji OCR Struk";
-            font-size: 24px;
-            font-weight: 700;
-        }
-        Text {
-            text: root.ocr-status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Foto: " + (root.ocr-image-path == "" ? "belum dipilih" : root.ocr-image-path);
-            wrap: word-wrap;
-            font-size: 12px;
-        }
-        HorizontalLayout {
-            spacing: 8px;
+            Rectangle {
+                height: 1px;
+                background: #cccccc;
+            }
+            Text {
+                text: "Uji OCR Struk";
+                font-size: 24px;
+                font-weight: 700;
+                height: 32px;
+            }
+            Text {
+                text: root.ocr-status;
+                wrap: word-wrap;
+                height: 44px;
+            }
+            Text {
+                text: "Foto: " + (root.ocr-image-path == "" ? "belum dipilih" : root.ocr-image-path);
+                wrap: word-wrap;
+                font-size: 12px;
+                height: 44px;
+            }
             Button {
                 text: "Pilih foto struk";
                 enabled: !root.busy;
+                height: 44px;
                 clicked => { root.pick-receipt(); }
             }
-            Button {
-                text: "Pindai";
-                enabled: !root.busy && root.ocr-image-path != "";
-                clicked => { root.scan-receipt(); }
+            HorizontalLayout {
+                spacing: 8px;
+                height: 44px;
+                Button {
+                    text: "Pindai";
+                    enabled: !root.busy && root.ocr-image-path != "";
+                    clicked => { root.scan-receipt(); }
+                }
+                Button {
+                    text: "Berhenti OCR";
+                    enabled: root.busy;
+                    clicked => { root.stop-ocr(); }
+                }
             }
-            Button {
-                text: "Berhenti OCR";
-                enabled: root.busy;
-                clicked => { root.stop-ocr(); }
+            Text { text: "Teks per baris"; height: 24px; }
+            TextEdit {
+                text <=> root.ocr-lines;
+                read-only: true;
+                height: 170px;
             }
-        }
-        Text { text: "Teks per baris"; }
-        TextEdit {
-            text <=> root.ocr-lines;
-            read-only: true;
-            vertical-stretch: 1;
-        }
-        Text {
-            text: root.ocr-stats;
-            wrap: word-wrap;
-            font-size: 13px;
-        }
+            Text {
+                text: root.ocr-stats;
+                wrap: word-wrap;
+                font-size: 13px;
+                height: 40px;
+            }
 
-        Rectangle {
-            height: 1px;
-            background: #cccccc;
-        }
-        Text {
-            text: "Uji STT Offline";
-            font-size: 24px;
-            font-weight: 700;
-        }
-        Text {
-            text: root.stt-status;
-            wrap: word-wrap;
-        }
-        Text {
-            text: "Audio: " + (root.stt-audio-path == "" ? "belum direkam" : root.stt-audio-path);
-            wrap: word-wrap;
-            font-size: 12px;
-        }
-        HorizontalLayout {
-            spacing: 8px;
+            Rectangle {
+                height: 1px;
+                background: #cccccc;
+            }
+            Text {
+                text: "Uji STT Offline";
+                font-size: 24px;
+                font-weight: 700;
+                height: 32px;
+            }
+            Text {
+                text: root.stt-status;
+                wrap: word-wrap;
+                height: 44px;
+            }
+            Text {
+                text: "Audio: " + (root.stt-audio-path == "" ? "belum direkam" : root.stt-audio-path);
+                wrap: word-wrap;
+                font-size: 12px;
+                height: 44px;
+            }
             Button {
                 text: "Izinkan mikrofon";
                 enabled: !root.busy;
+                height: 44px;
                 clicked => { root.request-mic(); }
             }
-            Button {
-                text: "Mulai rekam";
-                enabled: !root.busy && !root.recording;
-                clicked => {
-                    root.recording = true;
-                    root.start-record();
+            HorizontalLayout {
+                spacing: 8px;
+                height: 44px;
+                Button {
+                    text: "Mulai rekam";
+                    enabled: !root.busy && !root.recording;
+                    clicked => {
+                        root.recording = true;
+                        root.start-record();
+                    }
+                }
+                Button {
+                    text: "Stop rekam";
+                    enabled: root.recording;
+                    clicked => {
+                        root.recording = false;
+                        root.stop-record();
+                    }
                 }
             }
-            Button {
-                text: "Stop rekam";
-                enabled: root.recording;
-                clicked => {
-                    root.recording = false;
-                    root.stop-record();
-                }
-            }
-        }
-        HorizontalLayout {
-            spacing: 8px;
             Button {
                 text: "Transkripkan";
                 enabled: !root.busy && root.stt-audio-path != "";
+                height: 44px;
                 clicked => { root.transcribe(); }
             }
-        }
-        Text { text: "Transkrip"; }
-        TextEdit {
-            text <=> root.stt-transcript;
-            read-only: true;
-            vertical-stretch: 1;
-        }
-        Text {
-            text: root.stt-stats;
-            wrap: word-wrap;
-            font-size: 13px;
+            Text { text: "Transkrip"; height: 24px; }
+            TextEdit {
+                text <=> root.stt-transcript;
+                read-only: true;
+                height: 170px;
+            }
+            Text {
+                text: root.stt-stats;
+                wrap: word-wrap;
+                font-size: 13px;
+                height: 40px;
+            }
         }
     }
 }
