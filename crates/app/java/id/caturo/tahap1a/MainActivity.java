@@ -27,7 +27,7 @@ public class MainActivity extends NativeActivity {
     }
 
     public static void pickPhoto() {
-        String testImage = System.getProperty("caturo.test.image");
+        String testImage = System.getProperty("debug.caturo.img");
         if (instance != null && testImage != null && !testImage.isEmpty()) {
             instance.onImageSelected(testImage, instance.getFilesDir().getAbsolutePath());
             return;
