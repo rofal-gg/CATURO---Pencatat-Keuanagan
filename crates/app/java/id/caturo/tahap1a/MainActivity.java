@@ -70,7 +70,9 @@ public class MainActivity extends NativeActivity {
         testImage = getIntent().getStringExtra("caturo_test_image");
         String testAudio = getIntent().getStringExtra("caturo_test_audio");
         if (testAudio != null && !testAudio.isEmpty()) {
-            onAudioReady(testAudio, getFilesDir().getAbsolutePath());
+            final String audio = testAudio;
+            getWindow().getDecorView().postDelayed(
+                    () -> onAudioReady(audio, getFilesDir().getAbsolutePath()), 2000);
         }
     }
 
