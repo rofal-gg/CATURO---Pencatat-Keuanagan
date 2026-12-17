@@ -211,21 +211,103 @@ impl SpeechToText for MockSpeechToText {
 }
 
 #[cfg(feature = "stt")]
-pub struct VoskSpeechToText;
+pub struct SherpaSpeechToText;
 
 #[cfg(feature = "stt")]
-impl SpeechToText for VoskSpeechToText {
+impl SpeechToText for SherpaSpeechToText {
     fn transcribe(
         &self,
         wav_path: &str,
         model_dir: &str,
-        lib_path: &str,
+        _lib_path: &str,
     ) -> Result<Transcription, String> {
+        use sherpa_onnx::{
+            OnlineModelConfig, OnlineRecognizer, OnlineRecognizerConfig,
+            OnlineTransducerModelConfig,
+        };
+
+        let dir = Path::new(model_dir);
+        let pick = |contains: &str, suffix: &str| -> Result<String, String> {
+            let mut found = Vec::new();
+            let entries = std::fs::read_dir(dir)
+                .map_err(|e| format!("Folder model tidak dibaca: {e}"))?;
+            for entry in entries.flatten() {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                if name.contains(contains) && name.ends_with(suffix) {
+                    if let Some(path) = entry.path().to_str() {
+                        found.push(path.to_string());
+                    }
+                }
+            }
+            found.sort();
+            found
+                .into_iter()
+                .next()
+                .ok_or_else(|| format!("File model tidak ada: {contains}{suffix}"))
+        };
+        let encoder = pick("encoder", ".onnx")?;
+        let decoder = pick("decoder", ".onnx")?;
+        let joiner = pick("joiner", ".onnx")?;
+        let tokens = pick("tokens", ".txt")?;
+        let bpe_vocab = pick("bpe_vocab", ".txt").ok();
+        let hotwords = dir
+            .parent()
+            .map(|parent| parent.join("hotwords.txt").to_string_lossy().into_owned())
+            .filter(|path| Path::new(path).is_file());
+
+        let build = |with_hotwords: bool| -> Option<OnlineRecognizer> {
+            let mut model = OnlineModelConfig::default();
+            model.transducer = OnlineTransducerModelConfig {
+                encoder: Some(encoder.clone()),
+                decoder: Some(decoder.clone()),
+                joiner: Some(joiner.clone()),
+            };
+            model.tokens = Some(tokens.clone());
+            model.num_threads = 4;
+            if with_hotwords {
+                model.modeling_unit = Some("bpe".to_string());
+                model.bpe_vocab = bpe_vocab.clone();
+            }
+            let mut config = OnlineRecognizerConfig::default();
+            config.model_config = model;
+            config.decoding_method = Some("modified_beam_search".to_string());
+            config.max_active_paths = 4;
+            if with_hotwords {
+                config.hotwords_file = hotwords.clone();
+                config.hotwords_score = 2.0;
+            }
+            OnlineRecognizer::create(&config)
+        };
+        let recognizer = (if hotwords.is_some() {
+            build(true).or_else(|| build(false))
+        } else {
+            build(false)
+        })
+        .ok_or_else(|| "Recognizer sherpa-onnx gagal dibuat".to_string())?;
+
         let wav = std::fs::read(wav_path).map_err(|e| format!("Rekam suara tidak dibaca: {e}"))?;
         let pcm = wav_pcm(&wav)?;
-        let api = vosk_ffi::VoskApi::load(lib_path)?;
+        let samples: Vec<f32> = pcm
+            .chunks_exact(2)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+            .collect();
+
         let started = Instant::now();
-        let text = api.transcribe(pcm, model_dir)?;
+        let stream = recognizer.create_stream();
+        for chunk in samples.chunks(1600) {
+            stream.accept_waveform(16_000, chunk);
+            while recognizer.is_ready(&stream) {
+                recognizer.decode(&stream);
+            }
+        }
+        stream.input_finished();
+        while recognizer.is_ready(&stream) {
+            recognizer.decode(&stream);
+        }
+        let text = recognizer
+            .get_result(&stream)
+            .map(|result| result.text)
+            .unwrap_or_default();
         Ok(Transcription {
             text,
             elapsed_ms: started.elapsed().as_millis(),
@@ -276,126 +358,6 @@ fn wav_pcm(bytes: &[u8]) -> Result<&[u8], String> {
         pos = start + size + (size % 2);
     }
     Err("Chunk data WAV tidak ditemukan".to_string())
-}
-
-#[cfg(feature = "stt")]
-mod vosk_ffi {
-    use std::ffi::{CStr, CString, c_char, c_float, c_int, c_void};
-
-    unsafe extern "C" {
-        fn dlopen(filename: *const c_char, flags: c_int) -> *mut c_void;
-        fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
-        fn dlclose(handle: *mut c_void) -> c_int;
-    }
-
-    pub struct VoskApi {
-        handle: *mut c_void,
-        model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
-        model_free: unsafe extern "C" fn(*mut c_void),
-        recognizer_new: unsafe extern "C" fn(*mut c_void, c_float) -> *mut c_void,
-        recognizer_free: unsafe extern "C" fn(*mut c_void),
-        accept: unsafe extern "C" fn(*mut c_void, *const c_char, c_int) -> c_int,
-        final_result: unsafe extern "C" fn(*mut c_void) -> *const c_char,
-        set_log_level: unsafe extern "C" fn(c_int),
-    }
-
-    impl VoskApi {
-        pub fn load(path: &str) -> Result<Self, String> {
-            let name = CString::new(path).map_err(|_| "Path libvosk.so tidak valid".to_string())?;
-            let handle = unsafe { dlopen(name.as_ptr(), 2) };
-            if handle.is_null() {
-                return Err("libvosk.so gagal dimuat".to_string());
-            }
-            let symbol = |label: &str| -> Result<*mut c_void, String> {
-                let c_label = CString::new(label).unwrap();
-                let ptr = unsafe { dlsym(handle, c_label.as_ptr()) };
-                if ptr.is_null() {
-                    Err(format!("Simbol Vosk tidak ada: {label}"))
-                } else {
-                    Ok(ptr)
-                }
-            };
-            let built = (|| {
-                Ok(Self {
-                    handle,
-                    model_new: unsafe { std::mem::transmute(symbol("vosk_model_new")?) },
-                    model_free: unsafe { std::mem::transmute(symbol("vosk_model_free")?) },
-                    recognizer_new: unsafe { std::mem::transmute(symbol("vosk_recognizer_new")?) },
-                    recognizer_free: unsafe {
-                        std::mem::transmute(symbol("vosk_recognizer_free")?)
-                    },
-                    accept: unsafe {
-                        std::mem::transmute(symbol("vosk_recognizer_accept_waveform")?)
-                    },
-                    final_result: unsafe {
-                        std::mem::transmute(symbol("vosk_recognizer_final_result")?)
-                    },
-                    set_log_level: unsafe { std::mem::transmute(symbol("vosk_set_log_level")?) },
-                })
-            })();
-            if built.is_err() {
-                unsafe { dlclose(handle) };
-            }
-            built
-        }
-
-        pub fn transcribe(&self, pcm: &[u8], model_dir: &str) -> Result<String, String> {
-            let directory =
-                CString::new(model_dir).map_err(|_| "Path model tidak valid".to_string())?;
-            unsafe { (self.set_log_level)(-1) };
-            let model = unsafe { (self.model_new)(directory.as_ptr()) };
-            if model.is_null() {
-                return Err("Model Vosk gagal dimuat".to_string());
-            }
-            let recognizer = unsafe { (self.recognizer_new)(model, 16_000.0) };
-            if recognizer.is_null() {
-                unsafe { (self.model_free)(model) };
-                return Err("Recognizer Vosk gagal dibuat".to_string());
-            }
-            for chunk in pcm.chunks(4096) {
-                let status = unsafe {
-                    (self.accept)(
-                        recognizer,
-                        chunk.as_ptr().cast::<c_char>(),
-                        chunk.len() as c_int,
-                    )
-                };
-                if status < 0 {
-                    unsafe {
-                        (self.recognizer_free)(recognizer);
-                        (self.model_free)(model);
-                    }
-                    return Err("Audio gagal diproses Vosk".to_string());
-                }
-            }
-            let raw = unsafe { (self.final_result)(recognizer) };
-            let text = if raw.is_null() {
-                String::new()
-            } else {
-                let json = unsafe { CStr::from_ptr(raw) }
-                    .to_string_lossy()
-                    .into_owned();
-                let value: serde_json::Value = serde_json::from_str(&json)
-                    .map_err(|e| format!("Hasil Vosk tidak valid: {e}"))?;
-                value
-                    .get("text")
-                    .and_then(|item| item.as_str())
-                    .unwrap_or("")
-                    .to_string()
-            };
-            unsafe {
-                (self.recognizer_free)(recognizer);
-                (self.model_free)(model);
-            }
-            Ok(text)
-        }
-    }
-
-    impl Drop for VoskApi {
-        fn drop(&mut self) {
-            unsafe { dlclose(self.handle) };
-        }
-    }
 }
 
 #[cfg(feature = "llm")]

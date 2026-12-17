@@ -367,7 +367,7 @@ mod android_ui {
                 .unwrap_or_default();
             if audio.is_empty() || base.is_empty() {
                 RUNNING.store(false, Ordering::SeqCst);
-                window.set_stt_status("Rekam suara dan siapkan model Vosk terlebih dahulu.".into());
+                window.set_stt_status("Rekam suara dan siapkan model sherpa-onnx terlebih dahulu.".into());
                 return;
             }
             window.set_busy(true);
@@ -378,13 +378,12 @@ mod android_ui {
             let weak = window.as_weak();
             std::thread::spawn(move || {
                 #[cfg(feature = "stt")]
-                let engine: Box<dyn SpeechToText> = Box::new(ai::VoskSpeechToText);
+                let engine: Box<dyn SpeechToText> = Box::new(ai::SherpaSpeechToText);
                 #[cfg(not(feature = "stt"))]
                 let engine: Box<dyn SpeechToText> = Box::new(ai::MockSpeechToText);
 
                 let model_dir = format!("{base}/model");
-                let library = format!("{base}/libvosk.so");
-                let result = engine.transcribe(&audio, &model_dir, &library);
+                let result = engine.transcribe(&audio, &model_dir, "");
                 let message = match &result {
                     Ok(value) => format!("Selesai: {} karakter.", value.text.chars().count()),
                     Err(reason) => format!("Gagal: {reason}"),
