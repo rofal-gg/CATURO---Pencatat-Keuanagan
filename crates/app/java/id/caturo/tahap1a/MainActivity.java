@@ -7,6 +7,7 @@ import android.os.Bundle;
 
 public class MainActivity extends NativeActivity {
     static MainActivity instance;
+    static String testImage;
 
     static {
         System.loadLibrary("app");
@@ -27,7 +28,6 @@ public class MainActivity extends NativeActivity {
     }
 
     public static void pickPhoto() {
-        String testImage = System.getProperty("debug.caturo.img");
         if (instance != null && testImage != null && !testImage.isEmpty()) {
             instance.onImageSelected(testImage, instance.getFilesDir().getAbsolutePath());
             return;
@@ -67,6 +67,7 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
+        testImage = getIntent().getStringExtra("caturo_test_image");
     }
 
     @Override
