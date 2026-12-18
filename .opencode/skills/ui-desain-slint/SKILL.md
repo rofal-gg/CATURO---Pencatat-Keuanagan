@@ -48,3 +48,5 @@ Logo: design-ref/public/brand/.
 2. Untuk ukuran yang tidak ada di tabel, grep nama class di index.css. Jika ada definisi ganda, definisi paling bawah yang berlaku.
 3. Pakai layout Slint (VerticalLayout, HorizontalLayout), hindari koordinat absolut. Halaman panjang memakai ScrollView atau Flickable.
 4. Teks disalin persis. Catatan "Prototipe UI" dan data contoh TIDAK disalin. Tanggal memakai tanggal perangkat.
+5. Ikon dan label harus sejajar: ikon di dalam `VerticalLayout` dibungkus `HorizontalLayout` dengan penyangga `horizontal-stretch: 1` di kiri/kanan, atau diberi `x: (parent.width - self.width) / 2`. Jangan biarkan ikon menempel di tepi kiri sementara teksnya ditengahkan.
+6. Teks tidak boleh terpotong di tab mana pun: judul panjang memakai `wrap: word-wrap` dan diberi `max-width` sehingga chip di kanan selalu punya ruang. Periksa tab Beranda, Asisten, Laporan, dan Realita pada lebar 360dp dan 390dp; chip seperti "Kerangka laporan" wajib terlihat utuh.

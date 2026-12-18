@@ -74,6 +74,8 @@ export component HeaderIconButton inherits Rectangle {
     border-radius: Theme.control-radius * root.scale;
 
     Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
         name: root.name;
         size: 21px * root.scale;
         tint: Theme.muted;
@@ -109,10 +111,14 @@ export component NavItem inherits Rectangle {
     VerticalLayout {
         spacing: 4px * root.scale;
         alignment: center;
-        Icon {
-            name: root.name;
-            size: 23px * root.scale;
-            tint: root.active ? Theme.primary-dark : Theme.icon-muted;
+        HorizontalLayout {
+            Rectangle { horizontal-stretch: 1; }
+            Icon {
+                name: root.name;
+                size: 23px * root.scale;
+                tint: root.active ? Theme.primary-dark : Theme.icon-muted;
+            }
+            Rectangle { horizontal-stretch: 1; }
         }
         Text {
             text: root.label;

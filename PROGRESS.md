@@ -191,3 +191,11 @@
 - `components.slint`: `Chip`, `HeaderIconButton`, `NavItem`, `EmptyState`, dan `Card` menerima properti `scale` dan mengalikannya ke tinggi, font, ikon, badge, dan radius.
 - Verifikasi layar: pada 1080x2400 @480dpi (360dp) tidak ada tumpang tindih status bar dan label nav merata; pada emulasi `wm size 780x1688` + `wm density 320` (= 390dp, sama dengan screenshot referensi) header, tombol ikon, judul/chip, dan bottom nav sesuai dengan `01-beranda.png`. Pengaturan layar HP dikembalikan ke 1080x2400 @480dpi.
 - Verifikasi ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `TEST_CORE_EXIT=0`; `TEST_OCR_STT_EXIT=0` (5 passed); `BUILD_ALL_EXIT=0` (`16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`); `aapt2 dump permissions` hanya `RECORD_AUDIO`; Back dari Laporan → Beranda dan Back kedua → launcher; logcat tanpa `fatal`/`panic`. Tidak ada peringatan binding loop Slint lagi.
+
+### Detail ikon dan chip Tahap 2 (2026-12-19)
+- Permintaan pengguna: ikon nav tidak sejajar dengan labelnya, dan chip "Kerangka laporan" di tab Laporan Keuangan terpotong.
+- `components.slint`: `Icon` di `NavItem` dibungkus `HorizontalLayout` dengan penyangga `horizontal-stretch: 1` agar ikon sejajar dengan teks yang ditengahkan; `Icon` di `HeaderIconButton` diberi `x/y` tengah eksplisit.
+- `app.slint`: kolom judul diberi `max-width: root.width - 198px * root.scale` sehingga judul panjang ("Laporan Keuangan", "Reality Check") membungkus kata dan chip di kanan selalu mendapat ruang.
+- Skill `.opencode/skills/ui-desain-slint/SKILL.md` ditambah aturan: ikon wajib sejajar dengan label, dan tidak boleh ada teks/chip terpotong di keempat tab pada lebar 360dp maupun 390dp.
+- Verifikasi HP: pada 360dp dan emulasi 390dp (780x1688 @320dpi), keempat ikon nav sejajar dengan labelnya dan "Kerangka laporan" tampil utuh; ukuran/density layar serta `debug.layout` dikembalikan ke nilai sebelumnya.
+- Verifikasi ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `TEST_CORE_EXIT=0`; `TEST_OCR_STT_EXIT=0` (5 passed); `BUILD_ALL_EXIT=0` (`16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`); `aapt2 dump permissions` hanya `RECORD_AUDIO`.

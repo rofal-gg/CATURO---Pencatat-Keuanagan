@@ -137,6 +137,7 @@ export component MainWindow inherits Window {
                 spacing: 16px * root.scale;
                 VerticalLayout {
                     horizontal-stretch: 1;
+                    max-width: root.width - 198px * root.scale;
                     Text {
                         text: "caturo";
                         font-size: 13px * root.scale;
