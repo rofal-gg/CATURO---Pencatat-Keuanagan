@@ -12,6 +12,14 @@ export component MainWindow inherits Window {
     in-out property <string> notice-text: "";
     callback exit-app();
 
+    out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
+    out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
+    out property <length> bottom-inset: root.safe-area-insets.bottom;
+    out property <length> nav-height: Theme.nav-height * root.scale + root.bottom-inset;
+    out property <length> nav-item-width: (root.width - 16px * root.scale) / 5;
+    out property <length> header-height: (16px + 64px + 8px + 44px + 8px) * root.scale + root.top-inset;
+    out property <length> heading-height: (root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px) * root.scale;
+
     out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
         root.active-tab == 1 ? "Asisten" :
         root.active-tab == 2 ? "Laporan Keuangan" : "Reality Check";
@@ -57,55 +65,61 @@ export component MainWindow inherits Window {
     }
 
     VerticalLayout {
+        x: 0;
+        y: 0;
         Rectangle {
-            height: 140px;
+            height: root.header-height;
             VerticalLayout {
-                padding-top: 16px;
-                padding-bottom: 8px;
-                padding-left: Theme.page-padding;
-                padding-right: Theme.page-padding;
-                spacing: 8px;
+                padding-top: 16px * root.scale + root.top-inset;
+                padding-bottom: 8px * root.scale;
+                padding-left: Theme.page-padding * root.scale;
+                padding-right: Theme.page-padding * root.scale;
+                spacing: 8px * root.scale;
 
                 VerticalLayout {
-                    height: 64px;
-                    spacing: 2px;
+                    height: 64px * root.scale;
+                    spacing: 2px * root.scale;
                     Text {
                         text: "RUANG USAHA";
-                        font-size: 13px;
+                        font-size: 13px * root.scale;
                         font-weight: 600;
-                        letter-spacing: 0.78px;
+                        letter-spacing: 0.78px * root.scale;
                         color: Theme.primary-dark;
                     }
                     Text {
                         text: "percobaan";
-                        font-size: 18px;
+                        font-size: 18px * root.scale;
                         font-weight: 600;
                         color: Theme.text;
                     }
                     Text {
                         text: root.date-text == "" ? " " : root.date-text;
-                        font-size: 13px;
+                        font-size: 13px * root.scale;
                         color: Theme.muted;
                     }
                 }
                 HorizontalLayout {
-                    height: 44px;
-                    spacing: 4px;
+                    height: 44px * root.scale;
+                    spacing: 4px * root.scale;
                     Rectangle { horizontal-stretch: 1; }
                     HeaderIconButton {
+                        scale: root.scale;
                         name: IconName.sync;
                         clicked => { root.show-notice("Sinkronisasi — Segera hadir"); }
                     }
                     HeaderIconButton {
+                        scale: root.scale;
                         name: IconName.card;
                         clicked => { root.show-notice("Kartu bisnis — Segera hadir"); }
                     }
                     HeaderIconButton {
+                        scale: root.scale;
                         name: IconName.bell;
                         badge: true;
                         clicked => { root.show-notice("Pemberitahuan — Segera hadir"); }
                     }
                     HeaderIconButton {
+                        scale: root.scale;
                         name: IconName.settings;
                         clicked => { root.show-notice("Pengaturan — Segera hadir"); }
                     }
@@ -114,30 +128,31 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px;
+            height: root.heading-height;
             HorizontalLayout {
-                padding-top: 8px;
-                padding-bottom: 16px;
-                padding-left: Theme.page-padding;
-                padding-right: Theme.page-padding;
-                spacing: 16px;
+                padding-top: 8px * root.scale;
+                padding-bottom: 16px * root.scale;
+                padding-left: Theme.page-padding * root.scale;
+                padding-right: Theme.page-padding * root.scale;
+                spacing: 16px * root.scale;
                 VerticalLayout {
                     horizontal-stretch: 1;
                     Text {
                         text: "caturo";
-                        font-size: 13px;
+                        font-size: 13px * root.scale;
                         font-weight: 600;
                         color: Theme.primary-dark;
                     }
                     Text {
                         text: root.tab-title;
-                        font-size: 24px;
+                        font-size: 24px * root.scale;
                         font-weight: 700;
                         color: Theme.text;
                         wrap: word-wrap;
                     }
                 }
                 Chip {
+                    scale: root.scale;
                     text: root.chip-text;
                     tone: root.chip-tone;
                 }
@@ -146,13 +161,14 @@ export component MainWindow inherits Window {
 
         EmptyState {
             vertical-stretch: 1;
+            scale: root.scale;
             name: root.tab-icon;
             title: "Belum ada konten";
             description: "Konten tab ini akan hadir di tahap berikutnya.";
         }
 
         Rectangle {
-            height: Theme.nav-height;
+            height: root.nav-height;
             background: Theme.card;
             VerticalLayout {
                 Rectangle {
@@ -160,47 +176,52 @@ export component MainWindow inherits Window {
                     background: Theme.line;
                 }
                 HorizontalLayout {
-                    padding-left: 8px;
-                    padding-right: 8px;
-                    spacing: 2px;
+                    padding-left: 8px * root.scale;
+                    padding-right: 8px * root.scale;
+                    padding-bottom: root.bottom-inset;
+                    spacing: 2px * root.scale;
                     NavItem {
+                        width: root.nav-item-width;
+                        scale: root.scale;
                         name: IconName.home;
                         label: "Beranda";
                         active: root.active-tab == 0;
                         clicked => { root.active-tab = 0; }
                     }
                     NavItem {
+                        width: root.nav-item-width;
+                        scale: root.scale;
                         name: IconName.sparkles;
                         label: "Asisten";
                         active: root.active-tab == 1;
                         clicked => { root.active-tab = 1; }
                     }
                     Rectangle {
-                        horizontal-stretch: 1;
-                        height: Theme.nav-item-height;
+                        width: root.nav-item-width;
+                        height: Theme.nav-item-height * root.scale;
                         Rectangle {
-                            x: (parent.width - 92px) / 2;
-                            y: -36px;
-                            width: 92px;
-                            height: 92px;
-                            border-radius: 46px;
+                            x: (parent.width - 92px * root.scale) / 2;
+                            y: -36px * root.scale;
+                            width: 92px * root.scale;
+                            height: 92px * root.scale;
+                            border-radius: 46px * root.scale;
                             background: Theme.primary-soft;
                             opacity: 0.55;
                         }
                         Rectangle {
-                            x: (parent.width - Theme.mic-size) / 2;
-                            y: -22px;
-                            width: Theme.mic-size;
-                            height: Theme.mic-size;
-                            border-width: 4px;
+                            x: (parent.width - Theme.mic-size * root.scale) / 2;
+                            y: -22px * root.scale;
+                            width: Theme.mic-size * root.scale;
+                            height: Theme.mic-size * root.scale;
+                            border-width: 4px * root.scale;
                             border-color: Theme.bg;
-                            border-radius: 32px;
+                            border-radius: 32px * root.scale;
                             background: Theme.primary;
                             Icon {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
                                 name: IconName.mic;
-                                size: 29px;
+                                size: 29px * root.scale;
                                 tint: Theme.card;
                             }
                             TouchArea {
@@ -209,12 +230,16 @@ export component MainWindow inherits Window {
                         }
                     }
                     NavItem {
+                        width: root.nav-item-width;
+                        scale: root.scale;
                         name: IconName.chart;
                         label: "Laporan";
                         active: root.active-tab == 2;
                         clicked => { root.active-tab = 2; }
                     }
                     NavItem {
+                        width: root.nav-item-width;
+                        scale: root.scale;
                         name: IconName.flame;
                         label: "Realita";
                         active: root.active-tab == 3;
@@ -226,15 +251,15 @@ export component MainWindow inherits Window {
     }
 
     if root.notice-text != "" : Rectangle {
-        x: Theme.page-padding;
-        y: root.height - Theme.nav-height - 60px;
-        width: root.width - 2 * Theme.page-padding;
-        height: 44px;
-        border-radius: Theme.control-radius;
+        x: Theme.page-padding * root.scale;
+        y: root.height - root.nav-height - 60px * root.scale;
+        width: root.width - 2 * Theme.page-padding * root.scale;
+        height: 44px * root.scale;
+        border-radius: Theme.control-radius * root.scale;
         background: Theme.text;
         Text {
             text: root.notice-text;
-            font-size: 13px;
+            font-size: 13px * root.scale;
             color: Theme.card;
             horizontal-alignment: center;
             vertical-alignment: center;
