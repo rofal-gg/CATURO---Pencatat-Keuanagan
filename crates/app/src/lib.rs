@@ -22,7 +22,7 @@ mod android_ui {
     }
 
     fn finish_activity(app: slint::android::AndroidApp) {
-        app.run_on_java_main_thread(Box::new(move || {
+        app.clone().run_on_java_main_thread(Box::new(move || {
             let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
                 return;
             };

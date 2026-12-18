@@ -35,9 +35,10 @@ export component MainWindow inherits Window {
                 } else {
                     root.exit-app();
                 }
-                accept;
+                accept
+            } else {
+                reject
             }
-            reject;
         }
     }
 
