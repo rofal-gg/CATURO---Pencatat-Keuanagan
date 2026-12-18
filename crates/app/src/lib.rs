@@ -368,7 +368,7 @@ mod android_ui {
             if audio.is_empty() || base.is_empty() {
                 RUNNING.store(false, Ordering::SeqCst);
                 window.set_stt_status(
-                    "Rekam suara dan siapkan model sherpa-onnx terlebih dahulu.".into(),
+                    "Rekam suara dan siapkan model whisper terlebih dahulu.".into(),
                 );
                 return;
             }
@@ -380,7 +380,7 @@ mod android_ui {
             let weak = window.as_weak();
             std::thread::spawn(move || {
                 #[cfg(feature = "stt")]
-                let engine: Box<dyn SpeechToText> = Box::new(ai::SherpaSpeechToText);
+                let engine: Box<dyn SpeechToText> = Box::new(ai::WhisperSpeechToText);
                 #[cfg(not(feature = "stt"))]
                 let engine: Box<dyn SpeechToText> = Box::new(ai::MockSpeechToText);
 

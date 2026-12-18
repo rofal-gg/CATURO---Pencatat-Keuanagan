@@ -211,105 +211,80 @@ impl SpeechToText for MockSpeechToText {
 }
 
 #[cfg(feature = "stt")]
-pub struct SherpaSpeechToText;
+pub struct WhisperSpeechToText;
 
 #[cfg(feature = "stt")]
-impl SpeechToText for SherpaSpeechToText {
+impl SpeechToText for WhisperSpeechToText {
     fn transcribe(
         &self,
         wav_path: &str,
         model_dir: &str,
         _lib_path: &str,
     ) -> Result<Transcription, String> {
-        use sherpa_onnx::{
-            OnlineModelConfig, OnlineRecognizer, OnlineRecognizerConfig,
-            OnlineTransducerModelConfig,
+        use whisper_rs::{
+            FullParams, SamplingStrategy, WhisperContext, WhisperContextParameters,
+            convert_integer_to_float_audio,
         };
 
-        let dir = Path::new(model_dir);
-        let pick = |contains: &str, suffix: &str| -> Result<String, String> {
-            let mut found = Vec::new();
-            let entries =
-                std::fs::read_dir(dir).map_err(|e| format!("Folder model tidak dibaca: {e}"))?;
-            for entry in entries.flatten() {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                if name.contains(contains) && name.ends_with(suffix) {
-                    if let Some(path) = entry.path().to_str() {
-                        found.push(path.to_string());
-                    }
+        let entries =
+            std::fs::read_dir(model_dir).map_err(|e| format!("Folder model tidak dibaca: {e}"))?;
+        let mut models = Vec::new();
+        for entry in entries.flatten() {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            if name.starts_with("ggml-") && name.ends_with(".bin") {
+                if let Some(path) = entry.path().to_str() {
+                    models.push(path.to_string());
                 }
             }
-            found.sort();
-            found
-                .into_iter()
-                .next()
-                .ok_or_else(|| format!("File model tidak ada: {contains}{suffix}"))
-        };
-        let encoder = pick("encoder", ".onnx")?;
-        let decoder = pick("decoder", ".onnx")?;
-        let joiner = pick("joiner", ".onnx")?;
-        let tokens = pick("tokens", ".txt")?;
-        let bpe_vocab = pick("bpe_vocab", ".txt").ok();
-        let hotwords = dir
-            .parent()
-            .map(|parent| parent.join("hotwords.txt").to_string_lossy().into_owned())
-            .filter(|path| Path::new(path).is_file());
-
-        let build = |with_hotwords: bool| -> Option<OnlineRecognizer> {
-            let mut model = OnlineModelConfig::default();
-            model.transducer = OnlineTransducerModelConfig {
-                encoder: Some(encoder.clone()),
-                decoder: Some(decoder.clone()),
-                joiner: Some(joiner.clone()),
-            };
-            model.tokens = Some(tokens.clone());
-            model.num_threads = 4;
-            if with_hotwords {
-                model.modeling_unit = Some("bpe".to_string());
-                model.bpe_vocab = bpe_vocab.clone();
-            }
-            let mut config = OnlineRecognizerConfig::default();
-            config.model_config = model;
-            config.decoding_method = Some("modified_beam_search".to_string());
-            config.max_active_paths = 4;
-            if with_hotwords {
-                config.hotwords_file = hotwords.clone();
-                config.hotwords_score = 2.0;
-            }
-            OnlineRecognizer::create(&config)
-        };
-        let recognizer = (if hotwords.is_some() {
-            build(true).or_else(|| build(false))
-        } else {
-            build(false)
-        })
-        .ok_or_else(|| "Recognizer sherpa-onnx gagal dibuat".to_string())?;
+        }
+        models.sort();
+        let model_path = models
+            .into_iter()
+            .next()
+            .ok_or_else(|| "File model whisper (ggml-*.bin) tidak ada".to_string())?;
 
         let wav = std::fs::read(wav_path).map_err(|e| format!("Rekam suara tidak dibaca: {e}"))?;
         let pcm = wav_pcm(&wav)?;
-        let samples: Vec<f32> = pcm
+        let samples: Vec<i16> = pcm
             .chunks_exact(2)
-            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]) as f32 / 32768.0)
+            .map(|pair| i16::from_le_bytes([pair[0], pair[1]]))
             .collect();
+        let mut audio = vec![0.0f32; samples.len()];
+        convert_integer_to_float_audio(&samples, &mut audio)
+            .map_err(|e| format!("Konversi audio gagal: {e:?}"))?;
 
         let started = Instant::now();
-        let stream = recognizer.create_stream();
-        for chunk in samples.chunks(1600) {
-            stream.accept_waveform(16_000, chunk);
-            while recognizer.is_ready(&stream) {
-                recognizer.decode(&stream);
-            }
+        let context =
+            WhisperContext::new_with_params(&model_path, WhisperContextParameters::default())
+                .map_err(|e| format!("Model whisper gagal dimuat: {e:?}"))?;
+        let mut state = context
+            .create_state()
+            .map_err(|e| format!("State whisper gagal dibuat: {e:?}"))?;
+        let mut params = FullParams::new(SamplingStrategy::BeamSearch {
+            beam_size: 5,
+            patience: -1.0,
+        });
+        params.set_language(Some("id"));
+        params.set_translate(false);
+        params.set_n_threads(4);
+        params.set_print_progress(false);
+        params.set_initial_prompt(
+            "Catatan keuangan: rupiah, ribu, juta, beli, pengeluaran, pemasukan.",
+        );
+        state
+            .full(params, &audio)
+            .map_err(|e| format!("Transkrip gagal: {e:?}"))?;
+
+        let mut text = String::new();
+        for segment in state.as_iter() {
+            let piece = segment
+                .to_str_lossy()
+                .map_err(|e| format!("Segmen gagal dibaca: {e:?}"))?;
+            text.push_str(&piece);
+            text.push(' ');
         }
-        stream.input_finished();
-        while recognizer.is_ready(&stream) {
-            recognizer.decode(&stream);
-        }
-        let text = recognizer
-            .get_result(&stream)
-            .map(|result| result.text)
-            .unwrap_or_default();
         Ok(Transcription {
-            text,
+            text: text.trim().to_string(),
             elapsed_ms: started.elapsed().as_millis(),
         })
     }
