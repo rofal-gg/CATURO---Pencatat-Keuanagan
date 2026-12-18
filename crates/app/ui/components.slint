@@ -76,14 +76,14 @@ export component HeaderIconButton inherits Rectangle {
     }
 
     if root.badge : Rectangle {
-        x: root.width - 13px;
-        y: 6px;
-        width: 7px;
-        height: 7px;
+        x: root.width - 17px;
+        y: 9px;
+        width: 8px;
+        height: 8px;
         border-width: 2px;
         border-color: Theme.card;
         border-radius: 4px;
-        background: Theme.orange;
+        background: Theme.orange-ink;
     }
 
     TouchArea {
@@ -97,7 +97,7 @@ export component NavItem inherits Rectangle {
     in property <bool> active: false;
     callback clicked();
 
-    width: Theme.nav-item-width;
+    horizontal-stretch: 1;
     height: Theme.nav-item-height;
     border-radius: Theme.control-radius;
     background: root.active ? Theme.primary-soft : transparent;
@@ -112,7 +112,7 @@ export component NavItem inherits Rectangle {
         }
         Text {
             text: root.label;
-            font-size: 10px;
+            font-size: 13px;
             font-weight: 600;
             color: root.active ? Theme.primary-dark : Theme.icon-muted;
             horizontal-alignment: center;
@@ -132,16 +132,20 @@ export component EmptyState inherits VerticalLayout {
     spacing: 12px;
     alignment: center;
 
-    Rectangle {
-        width: 56px;
-        height: 56px;
-        border-radius: Theme.tile-radius;
-        background: Theme.primary-soft;
-        Icon {
-            name: root.name;
-            size: 28px;
-            tint: Theme.primary-dark;
+    HorizontalLayout {
+        Rectangle { horizontal-stretch: 1; }
+        Rectangle {
+            width: 56px;
+            height: 56px;
+            border-radius: Theme.tile-radius;
+            background: Theme.primary-soft;
+            Icon {
+                name: root.name;
+                size: 28px;
+                tint: Theme.primary-dark;
+            }
         }
+        Rectangle { horizontal-stretch: 1; }
     }
     Text {
         text: root.title;

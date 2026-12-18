@@ -4,6 +4,7 @@ import { Chip, ChipTone, EmptyState, HeaderIconButton, Icon, IconName, NavItem }
 
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
+    background: Theme.bg;
     forward-focus: back-scope;
 
     in-out property <string> date-text: "";
@@ -57,8 +58,8 @@ export component MainWindow inherits Window {
 
     VerticalLayout {
         Rectangle {
-            height: 68px;
-            HorizontalLayout {
+            height: 140px;
+            VerticalLayout {
                 padding-top: 16px;
                 padding-bottom: 8px;
                 padding-left: Theme.page-padding;
@@ -66,29 +67,31 @@ export component MainWindow inherits Window {
                 spacing: 8px;
 
                 VerticalLayout {
+                    height: 64px;
                     spacing: 2px;
                     Text {
                         text: "RUANG USAHA";
-                        font-size: 10px;
-                        font-weight: 700;
-                        letter-spacing: 1.3px;
+                        font-size: 13px;
+                        font-weight: 600;
+                        letter-spacing: 0.78px;
                         color: Theme.primary-dark;
                     }
                     Text {
                         text: "percobaan";
                         font-size: 18px;
-                        font-weight: 700;
+                        font-weight: 600;
                         color: Theme.text;
                     }
                     Text {
                         text: root.date-text == "" ? " " : root.date-text;
-                        font-size: 11px;
+                        font-size: 13px;
                         color: Theme.muted;
                     }
                 }
-                Rectangle { horizontal-stretch: 1; }
                 HorizontalLayout {
-                    spacing: 5px;
+                    height: 44px;
+                    spacing: 4px;
+                    Rectangle { horizontal-stretch: 1; }
                     HeaderIconButton {
                         name: IconName.sync;
                         clicked => { root.show-notice("Sinkronisasi — Segera hadir"); }
@@ -111,13 +114,15 @@ export component MainWindow inherits Window {
         }
 
         Rectangle {
-            height: 72px;
+            height: root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px;
             HorizontalLayout {
-                padding-top: 16px;
+                padding-top: 8px;
                 padding-bottom: 16px;
                 padding-left: Theme.page-padding;
                 padding-right: Theme.page-padding;
+                spacing: 16px;
                 VerticalLayout {
+                    horizontal-stretch: 1;
                     Text {
                         text: "caturo";
                         font-size: 13px;
@@ -129,9 +134,9 @@ export component MainWindow inherits Window {
                         font-size: 24px;
                         font-weight: 700;
                         color: Theme.text;
+                        wrap: word-wrap;
                     }
                 }
-                Rectangle { horizontal-stretch: 1; }
                 Chip {
                     text: root.chip-text;
                     tone: root.chip-tone;
@@ -171,10 +176,19 @@ export component MainWindow inherits Window {
                         clicked => { root.active-tab = 1; }
                     }
                     Rectangle {
-                        width: Theme.nav-item-width;
+                        horizontal-stretch: 1;
                         height: Theme.nav-item-height;
                         Rectangle {
-                            x: 4px;
+                            x: (parent.width - 92px) / 2;
+                            y: -36px;
+                            width: 92px;
+                            height: 92px;
+                            border-radius: 46px;
+                            background: Theme.primary-soft;
+                            opacity: 0.55;
+                        }
+                        Rectangle {
+                            x: (parent.width - Theme.mic-size) / 2;
                             y: -22px;
                             width: Theme.mic-size;
                             height: Theme.mic-size;
