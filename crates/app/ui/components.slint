@@ -1,0 +1,160 @@
+import { Theme } from "theme.slint";
+
+export enum IconName { home, sparkles, mic, chart, flame, sync, card, bell, settings }
+export enum ChipTone { teal, orange, blue, neutral }
+
+export component Icon inherits Image {
+    in property <IconName> name: IconName.home;
+    in property <length> size: 24px;
+    in property <color> tint: Theme.icon-muted;
+
+    width: root.size;
+    height: root.size;
+    colorize: root.tint;
+    source: root.name == IconName.home ? @image-url("icons/home.svg") :
+        root.name == IconName.sparkles ? @image-url("icons/sparkles.svg") :
+        root.name == IconName.mic ? @image-url("icons/mic.svg") :
+        root.name == IconName.chart ? @image-url("icons/chart.svg") :
+        root.name == IconName.flame ? @image-url("icons/flame.svg") :
+        root.name == IconName.sync ? @image-url("icons/sync.svg") :
+        root.name == IconName.card ? @image-url("icons/card.svg") :
+        root.name == IconName.bell ? @image-url("icons/bell.svg") :
+        @image-url("icons/settings.svg");
+}
+
+export component Card inherits Rectangle {
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.card-radius;
+    drop-shadow-offset-y: 8px;
+    drop-shadow-blur: 24px;
+    drop-shadow-color: #1f29370f;
+}
+
+export component Chip inherits Rectangle {
+    in property <string> text;
+    in property <ChipTone> tone: ChipTone.teal;
+
+    height: 32px;
+    border-radius: Theme.control-radius;
+    background: root.tone == ChipTone.orange ? Theme.orange-soft :
+        root.tone == ChipTone.blue ? Theme.blue-soft :
+        root.tone == ChipTone.neutral ? Theme.subtle : Theme.primary-soft;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        Text {
+            text: root.text;
+            font-size: 13px;
+            font-weight: 600;
+            color: root.tone == ChipTone.orange ? Theme.orange-ink :
+                root.tone == ChipTone.blue ? Theme.blue-ink :
+                root.tone == ChipTone.neutral ? Theme.muted : Theme.primary-dark;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component HeaderIconButton inherits Rectangle {
+    in property <IconName> name: IconName.sync;
+    in property <bool> badge: false;
+    callback clicked();
+
+    width: Theme.header-button-size;
+    height: Theme.header-button-size;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius;
+
+    Icon {
+        name: root.name;
+        size: 21px;
+        tint: Theme.muted;
+    }
+
+    if root.badge : Rectangle {
+        x: root.width - 13px;
+        y: 6px;
+        width: 7px;
+        height: 7px;
+        border-width: 2px;
+        border-color: Theme.card;
+        border-radius: 4px;
+        background: Theme.orange;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component NavItem inherits Rectangle {
+    in property <IconName> name: IconName.home;
+    in property <string> label;
+    in property <bool> active: false;
+    callback clicked();
+
+    width: Theme.nav-item-width;
+    height: Theme.nav-item-height;
+    border-radius: Theme.control-radius;
+    background: root.active ? Theme.primary-soft : transparent;
+
+    VerticalLayout {
+        spacing: 4px;
+        alignment: center;
+        Icon {
+            name: root.name;
+            size: 23px;
+            tint: root.active ? Theme.primary-dark : Theme.icon-muted;
+        }
+        Text {
+            text: root.label;
+            font-size: 10px;
+            font-weight: 600;
+            color: root.active ? Theme.primary-dark : Theme.icon-muted;
+            horizontal-alignment: center;
+        }
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component EmptyState inherits VerticalLayout {
+    in property <IconName> name: IconName.home;
+    in property <string> title;
+    in property <string> description;
+
+    spacing: 12px;
+    alignment: center;
+
+    Rectangle {
+        width: 56px;
+        height: 56px;
+        border-radius: Theme.tile-radius;
+        background: Theme.primary-soft;
+        Icon {
+            name: root.name;
+            size: 28px;
+            tint: Theme.primary-dark;
+        }
+    }
+    Text {
+        text: root.title;
+        font-size: 18px;
+        font-weight: 600;
+        color: Theme.text;
+        horizontal-alignment: center;
+    }
+    Text {
+        text: root.description;
+        font-size: 13px;
+        color: Theme.muted;
+        wrap: word-wrap;
+        horizontal-alignment: center;
+    }
+}

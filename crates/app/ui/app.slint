@@ -1,220 +1,228 @@
-import { Button, LineEdit, TextEdit } from "std-widgets.slint";
+import "fonts/DMSans-variable.ttf";
+import { Theme } from "theme.slint";
+import { Chip, ChipTone, EmptyState, HeaderIconButton, Icon, IconName, NavItem } from "components.slint";
 
 export component MainWindow inherits Window {
-    in-out property <string> model-path;
-    in-out property <string> prompt: "Jelaskan anggaran dalam satu kalimat.";
-    in-out property <string> answer;
-    in-out property <string> status: "Pilih file GGUF terlebih dahulu.";
-    in-out property <string> stats;
-    in-out property <bool> busy: false;
+    default-font-family: Theme.font-family;
+    forward-focus: back-scope;
 
-    in-out property <string> ocr-image-path;
-    in-out property <string> ocr-status: "Pilih foto struk terlebih dahulu.";
-    in-out property <string> ocr-lines;
-    in-out property <string> ocr-stats;
+    in-out property <string> date-text: "";
+    in-out property <int> active-tab: 0;
+    in-out property <string> notice-text: "";
+    callback exit-app();
 
-    in-out property <string> stt-audio-path;
-    in-out property <string> stt-status: "Izinkan mikrofon lalu rekam suara.";
-    in-out property <string> stt-transcript;
-    in-out property <string> stt-stats;
-    in-out property <bool> recording: false;
+    out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
+        root.active-tab == 1 ? "Asisten" :
+        root.active-tab == 2 ? "Laporan Keuangan" : "Reality Check";
 
-    callback pick-model();
-    callback send-prompt();
-    callback stop-generation();
-    callback pick-receipt();
-    callback scan-receipt();
-    callback stop-ocr();
-    callback request-mic();
-    callback start-record();
-    callback stop-record();
-    callback transcribe();
+    out property <string> chip-text: root.active-tab == 0 ? "Mulai dari sini" :
+        root.active-tab == 1 ? "Tanya apa saja" :
+        root.active-tab == 2 ? "Kerangka laporan" : "Insight usaha";
 
-    Flickable {
-        content-width: root.width;
-        content-height: 1780px;
+    out property <ChipTone> chip-tone: root.active-tab == 0 ? ChipTone.teal :
+        root.active-tab == 1 ? ChipTone.teal :
+        root.active-tab == 2 ? ChipTone.blue : ChipTone.orange;
 
-        VerticalLayout {
-            width: root.width;
-            height: 1780px;
-            padding: 16px;
-            spacing: 10px;
+    out property <IconName> tab-icon: root.active-tab == 0 ? IconName.home :
+        root.active-tab == 1 ? IconName.sparkles :
+        root.active-tab == 2 ? IconName.chart : IconName.flame;
 
-            Text {
-                text: "Uji LLM Offline";
-                font-size: 24px;
-                font-weight: 700;
-                height: 32px;
+    back-scope := FocusScope {
+        key-pressed(event) => {
+            if (event.text == Key.Back) {
+                if (root.active-tab > 0) {
+                    root.active-tab = 0;
+                } else {
+                    root.exit-app();
+                }
+                accept;
             }
-            Text {
-                text: root.status;
-                wrap: word-wrap;
-                height: 44px;
-            }
-            Text {
-                text: "Model: " + (root.model-path == "" ? "belum dipilih" : root.model-path);
-                wrap: word-wrap;
-                font-size: 12px;
-                height: 44px;
-            }
-            Button {
-                text: "Pilih file GGUF";
-                enabled: !root.busy;
-                height: 44px;
-                clicked => { root.pick-model(); }
-            }
-            Text { text: "Prompt"; height: 24px; }
-            LineEdit {
-                text <=> root.prompt;
-                enabled: !root.busy;
-                height: 48px;
-            }
+            reject;
+        }
+    }
+
+    notice-timer := Timer {
+        interval: 2200ms;
+        triggered => {
+            root.notice-text = "";
+            notice-timer.running = false;
+        }
+    }
+
+    function show-notice(message: string) {
+        root.notice-text = message;
+        notice-timer.running = true;
+    }
+
+    VerticalLayout {
+        Rectangle {
+            height: 68px;
             HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 8px;
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
                 spacing: 8px;
-                height: 44px;
-                Button {
-                    text: "Kirim";
-                    enabled: !root.busy && root.model-path != "" && root.prompt != "";
-                    clicked => { root.send-prompt(); }
-                }
-                Button {
-                    text: "Berhenti";
-                    enabled: root.busy;
-                    clicked => { root.stop-generation(); }
-                }
-            }
-            Text { text: "Jawaban"; height: 24px; }
-            TextEdit {
-                text <=> root.answer;
-                read-only: true;
-                height: 150px;
-            }
-            Text {
-                text: root.stats;
-                wrap: word-wrap;
-                font-size: 13px;
-                height: 40px;
-            }
 
-            Rectangle {
-                height: 1px;
-                background: #cccccc;
-            }
-            Text {
-                text: "Uji OCR Struk";
-                font-size: 24px;
-                font-weight: 700;
-                height: 32px;
-            }
-            Text {
-                text: root.ocr-status;
-                wrap: word-wrap;
-                height: 44px;
-            }
-            Text {
-                text: "Foto: " + (root.ocr-image-path == "" ? "belum dipilih" : root.ocr-image-path);
-                wrap: word-wrap;
-                font-size: 12px;
-                height: 44px;
-            }
-            Button {
-                text: "Pilih foto struk";
-                enabled: !root.busy;
-                height: 44px;
-                clicked => { root.pick-receipt(); }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                height: 44px;
-                Button {
-                    text: "Pindai";
-                    enabled: !root.busy && root.ocr-image-path != "";
-                    clicked => { root.scan-receipt(); }
-                }
-                Button {
-                    text: "Berhenti OCR";
-                    enabled: root.busy;
-                    clicked => { root.stop-ocr(); }
-                }
-            }
-            Text { text: "Teks per baris"; height: 24px; }
-            TextEdit {
-                text <=> root.ocr-lines;
-                read-only: true;
-                height: 170px;
-            }
-            Text {
-                text: root.ocr-stats;
-                wrap: word-wrap;
-                font-size: 13px;
-                height: 40px;
-            }
-
-            Rectangle {
-                height: 1px;
-                background: #cccccc;
-            }
-            Text {
-                text: "Uji STT Offline";
-                font-size: 24px;
-                font-weight: 700;
-                height: 32px;
-            }
-            Text {
-                text: root.stt-status;
-                wrap: word-wrap;
-                height: 44px;
-            }
-            Text {
-                text: "Audio: " + (root.stt-audio-path == "" ? "belum direkam" : root.stt-audio-path);
-                wrap: word-wrap;
-                font-size: 12px;
-                height: 44px;
-            }
-            Button {
-                text: "Izinkan mikrofon";
-                enabled: !root.busy;
-                height: 44px;
-                clicked => { root.request-mic(); }
-            }
-            HorizontalLayout {
-                spacing: 8px;
-                height: 44px;
-                Button {
-                    text: "Mulai rekam";
-                    enabled: !root.busy && !root.recording;
-                    clicked => {
-                        root.recording = true;
-                        root.start-record();
+                VerticalLayout {
+                    spacing: 2px;
+                    Text {
+                        text: "RUANG USAHA";
+                        font-size: 10px;
+                        font-weight: 700;
+                        letter-spacing: 1.3px;
+                        color: Theme.primary-dark;
+                    }
+                    Text {
+                        text: "percobaan";
+                        font-size: 18px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: root.date-text == "" ? " " : root.date-text;
+                        font-size: 11px;
+                        color: Theme.muted;
                     }
                 }
-                Button {
-                    text: "Stop rekam";
-                    enabled: root.recording;
-                    clicked => {
-                        root.recording = false;
-                        root.stop-record();
+                Rectangle { horizontal-stretch: 1; }
+                HorizontalLayout {
+                    spacing: 5px;
+                    HeaderIconButton {
+                        name: IconName.sync;
+                        clicked => { root.show-notice("Sinkronisasi — Segera hadir"); }
+                    }
+                    HeaderIconButton {
+                        name: IconName.card;
+                        clicked => { root.show-notice("Kartu bisnis — Segera hadir"); }
+                    }
+                    HeaderIconButton {
+                        name: IconName.bell;
+                        badge: true;
+                        clicked => { root.show-notice("Pemberitahuan — Segera hadir"); }
+                    }
+                    HeaderIconButton {
+                        name: IconName.settings;
+                        clicked => { root.show-notice("Pengaturan — Segera hadir"); }
                     }
                 }
             }
-            Button {
-                text: "Transkripkan";
-                enabled: !root.busy && root.stt-audio-path != "";
-                height: 44px;
-                clicked => { root.transcribe(); }
+        }
+
+        Rectangle {
+            height: 72px;
+            HorizontalLayout {
+                padding-top: 16px;
+                padding-bottom: 16px;
+                padding-left: Theme.page-padding;
+                padding-right: Theme.page-padding;
+                VerticalLayout {
+                    Text {
+                        text: "caturo";
+                        font-size: 13px;
+                        font-weight: 600;
+                        color: Theme.primary-dark;
+                    }
+                    Text {
+                        text: root.tab-title;
+                        font-size: 24px;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                Chip {
+                    text: root.chip-text;
+                    tone: root.chip-tone;
+                }
             }
-            Text { text: "Transkrip"; height: 24px; }
-            TextEdit {
-                text <=> root.stt-transcript;
-                read-only: true;
-                height: 170px;
+        }
+
+        EmptyState {
+            vertical-stretch: 1;
+            name: root.tab-icon;
+            title: "Belum ada konten";
+            description: "Konten tab ini akan hadir di tahap berikutnya.";
+        }
+
+        Rectangle {
+            height: Theme.nav-height;
+            background: Theme.card;
+            VerticalLayout {
+                Rectangle {
+                    height: 1px;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    spacing: 2px;
+                    NavItem {
+                        name: IconName.home;
+                        label: "Beranda";
+                        active: root.active-tab == 0;
+                        clicked => { root.active-tab = 0; }
+                    }
+                    NavItem {
+                        name: IconName.sparkles;
+                        label: "Asisten";
+                        active: root.active-tab == 1;
+                        clicked => { root.active-tab = 1; }
+                    }
+                    Rectangle {
+                        width: Theme.nav-item-width;
+                        height: Theme.nav-item-height;
+                        Rectangle {
+                            x: 4px;
+                            y: -22px;
+                            width: Theme.mic-size;
+                            height: Theme.mic-size;
+                            border-width: 4px;
+                            border-color: Theme.bg;
+                            border-radius: 32px;
+                            background: Theme.primary;
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                name: IconName.mic;
+                                size: 29px;
+                                tint: Theme.card;
+                            }
+                            TouchArea {
+                                clicked => { root.show-notice("Catat dengan suara — Segera hadir"); }
+                            }
+                        }
+                    }
+                    NavItem {
+                        name: IconName.chart;
+                        label: "Laporan";
+                        active: root.active-tab == 2;
+                        clicked => { root.active-tab = 2; }
+                    }
+                    NavItem {
+                        name: IconName.flame;
+                        label: "Realita";
+                        active: root.active-tab == 3;
+                        clicked => { root.active-tab = 3; }
+                    }
+                }
             }
-            Text {
-                text: root.stt-stats;
-                wrap: word-wrap;
-                font-size: 13px;
-                height: 40px;
-            }
+        }
+    }
+
+    if root.notice-text != "" : Rectangle {
+        x: Theme.page-padding;
+        y: root.height - Theme.nav-height - 60px;
+        width: root.width - 2 * Theme.page-padding;
+        height: 44px;
+        border-radius: Theme.control-radius;
+        background: Theme.text;
+        Text {
+            text: root.notice-text;
+            font-size: 13px;
+            color: Theme.card;
+            horizontal-alignment: center;
+            vertical-alignment: center;
         }
     }
 }

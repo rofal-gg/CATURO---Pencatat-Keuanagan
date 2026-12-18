@@ -4,6 +4,9 @@ import android.app.NativeActivity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import java.text.SimpleDateFormat;
+import java.util.Date;
+import java.util.Locale;
 
 public class MainActivity extends NativeActivity {
     static MainActivity instance;
@@ -11,6 +14,10 @@ public class MainActivity extends NativeActivity {
 
     static {
         System.loadLibrary("app");
+    }
+
+    public static String dateText() {
+        return new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("id")).format(new Date());
     }
 
     public native void onModelSelected(String path);
