@@ -27,7 +27,6 @@ use_aapt2 = true
 apk_name = "caturo-tahap1a"
 manifest_override = "manifest/AndroidManifest.xml"
 java_sources = "java"
-runtime_libs = "runtime_libs"
 
 [package.metadata.android.sdk]
 min_sdk_version = 28
