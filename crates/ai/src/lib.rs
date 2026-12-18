@@ -2,7 +2,7 @@
 use std::fs::File;
 #[cfg(any(feature = "llm", test))]
 use std::io::Read;
-#[cfg(any(feature = "ocr", feature = "stt"))]
+#[cfg(feature = "ocr")]
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
