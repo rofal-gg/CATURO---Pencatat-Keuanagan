@@ -50,3 +50,4 @@ Logo: design-ref/public/brand/.
 4. Teks disalin persis. Catatan "Prototipe UI" dan data contoh TIDAK disalin. Tanggal memakai tanggal perangkat.
 5. Ikon dan label harus sejajar: ikon di dalam `VerticalLayout` dibungkus `HorizontalLayout` dengan penyangga `horizontal-stretch: 1` di kiri/kanan, atau diberi `x: (parent.width - self.width) / 2`. Jangan biarkan ikon menempel di tepi kiri sementara teksnya ditengahkan.
 6. Teks tidak boleh terpotong di tab mana pun: judul panjang memakai `wrap: word-wrap` dan diberi `max-width` sehingga chip di kanan selalu punya ruang. Periksa tab Beranda, Asisten, Laporan, dan Realita pada lebar 360dp dan 390dp; chip seperti "Kerangka laporan" wajib terlihat utuh.
+7. Teks di dalam chip dan tombol wajib rata tengah (`horizontal-alignment: center` dan `vertical-alignment: center`). Jangan biarkan satu sisi penuh dan sisi lain kosong: jarak kiri dan kanan teks terhadap tepi wadah harus sama, karena ini menentukan simetri tampilan.

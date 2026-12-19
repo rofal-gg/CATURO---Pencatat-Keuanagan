@@ -199,3 +199,11 @@
 - Skill `.opencode/skills/ui-desain-slint/SKILL.md` ditambah aturan: ikon wajib sejajar dengan label, dan tidak boleh ada teks/chip terpotong di keempat tab pada lebar 360dp maupun 390dp.
 - Verifikasi HP: pada 360dp dan emulasi 390dp (780x1688 @320dpi), keempat ikon nav sejajar dengan labelnya dan "Kerangka laporan" tampil utuh; ukuran/density layar serta `debug.layout` dikembalikan ke nilai sebelumnya.
 - Verifikasi ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `TEST_CORE_EXIT=0`; `TEST_OCR_STT_EXIT=0` (5 passed); `BUILD_ALL_EXIT=0` (`16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`); `aapt2 dump permissions` hanya `RECORD_AUDIO`.
+
+### Simetri teks chip Tahap 2 (2026-12-19)
+- Permintaan pengguna: tulisan "Mulai dari sini" di chip Beranda belum rata tengah dan mengganggu simetri.
+- `components.slint`: teks di `Chip` diberi `horizontal-alignment: center` (sebelumnya hanya `vertical-alignment: center`), sehingga jarak kiri-kanan terhadap tepi chip sama.
+- `app.slint`: kolom judul memakai lebar tetap `root.width - 198px * root.scale`, ditambah penyangga `horizontal-stretch: 1` sebelum `Chip`; chip kembali selebar teks aslinya dan tetap menempel di kanan, tidak meregang.
+- Skill `ui-desain-slint` ditambah aturan: teks dalam chip/tombol wajib rata tengah kedua sumbu agar simetris.
+- Verifikasi HP: pada 360dp dan 390dp, "Mulai dari sini" dan "Kerangka laporan" terlihat rata tengah dan utuh; pengaturan layar serta `debug.layout` dikembalikan.
+- Verifikasi ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `TEST_CORE_EXIT=0`; `TEST_OCR_STT_EXIT=0` (5 passed); `BUILD_ALL_EXIT=0` (`16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`); `aapt2 dump permissions` hanya `RECORD_AUDIO`.
