@@ -297,7 +297,7 @@
   1. `mode-button-width: (root.width - 36px * scale) / 3`; `ModeButton` memakai lebar tetap itu dan `horizontal-stretch: 0`, sehingga Manual/Bicara/Scan Nota memiliki lebar identik.
   2. Label "Scan Nota (2/2)" → "Scan Nota".
   3. `DateBox` 44/64 px → 40/56 px, spasi 6→4 px, "/" lebar tetap 8 px dengan `horizontal-stretch: 0`, plus penyangga kanan; tanggal jadi rapat dan rata kiri.
-  4. Input nominal `input-type: number` (Slint menolak semua karakter非-angka) dan callback `amount-edited(string)`.
+  4. Input nominal `input-type: number` (Slint menolak semua karakter non-angka) dan callback `amount-edited(string)`.
 - Perubahan `lib.rs`: `data::format_amount_input` membuang semua non-angka, membuang nol di depan, lalu mengelompokkan per 3 digit dengan titik; callback `on_amount_edited` menulis kembali ke `form-amount`. 1 unit test: `1500000 → 1.500.000`, `abc12!x → 12`, kosong/`000` → `0`.
 - Verifikasi build: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `cargo test -p core` ok `TEST_CORE_EXIT=0`; `cargo test -p app --no-default-features` **1 passed** `TEST_APP_EXIT=0`; `cargo apk2 build -p app --target aarch64-linux-android` `BUILD_EXIT=0` + `Verification successful` + `16384 lib/arm64-v8a/libapp.so (OK)`; `aapt2 dump permissions` hanya `android.permission.RECORD_AUDIO`.
 - Sesuai instruksi pengguna, uji visual/interaktif dilakukan oleh pengguna, bukan oleh sesi ini. Prosedur uji manual: buka Catat Transaksi → cek 3 nav sama lebar dan "Scan Nota" tanpa "(2/2)"; cek tanggal rapat `19 / 12 / 2026`; ketuk Nominal → keyboard angka saja; ketik `1500000` → tampil `1.500.000`; coba mengetik huruf/simbol → tidak masuk; simpan → cek saldo.
