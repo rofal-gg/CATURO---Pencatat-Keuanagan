@@ -637,7 +637,6 @@ mod android_ui {
     use super::*;
     use crate::data::{Controller, show_notice};
     use caturo_core::Repository;
-    use slint::SharedString;
 
     fn java_static_string(app: &slint::android::AndroidApp, method: &str) -> Option<String> {
         let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
