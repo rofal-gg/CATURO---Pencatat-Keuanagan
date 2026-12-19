@@ -245,6 +245,7 @@ export component MainWindow inherits Window {
     in-out property <string> form-year: "2026";
     out property <string> form-date-label: root.form-day + "/" + root.form-month + "/" + root.form-year;
     in-out property <float> amount-font-scale: 1;
+    in-out property <int> amount-caret: 1;
     in-out property <bool> today-pressed: false;
     out property <color> tx-accent: root.form-is-income ? Theme.income-green : Theme.expense-red;
     out property <color> tx-accent-soft: root.form-is-income ? Theme.income-green-soft : Theme.expense-red-soft;
@@ -1102,9 +1103,13 @@ export component MainWindow inherits Window {
                                 }
                                 TextInput {
                                     horizontal-stretch: 1;
+                                    min-width: 0px;
                                     text <=> root.form-amount;
                                     input-type: number;
-                                    edited => { root.amount-edited(self.text); }
+                                    edited => {
+                                        root.amount-edited(self.text);
+                                        self.set-selection-offsets(root.amount-caret, root.amount-caret);
+                                    }
                                     font-size: 40px * root.scale * root.amount-font-scale;
                                     font-weight: 700;
                                     color: Theme.text;

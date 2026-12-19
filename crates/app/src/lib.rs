@@ -538,12 +538,13 @@ mod data {
 
     pub fn amount_font_scale(value: &str) -> f32 {
         let length = value.chars().count().max(9) as f32;
-        (9.0 / length).clamp(0.45, 1.0)
+        (9.0 / length).clamp(0.4, 1.0)
     }
 
     pub fn set_amount(window: &MainWindow, value: &str) {
         window.set_form_amount(SharedString::from(value));
         window.set_amount_font_scale(amount_font_scale(value));
+        window.set_amount_caret(value.len() as i32);
     }
 
     pub fn month_length(year: i32, month: u32) -> u32 {
@@ -576,7 +577,11 @@ mod data {
     }
 
     pub fn format_amount_input(value: &str) -> String {
-        let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
+        let digits: String = value
+            .chars()
+            .filter(|ch| ch.is_ascii_digit())
+            .take(19)
+            .collect();
         let digits = digits.trim_start_matches('0');
         let digits = if digits.is_empty() { "0" } else { digits };
         let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
@@ -604,6 +609,10 @@ mod data {
             assert_eq!(format_amount_input("abc12!x"), "12");
             assert_eq!(format_amount_input(""), "0");
             assert_eq!(format_amount_input("000"), "0");
+            assert_eq!(
+                format_amount_input("123456789012345678901234567890"),
+                "1.234.567.890.123.456.789"
+            );
         }
 
         #[test]
@@ -611,7 +620,7 @@ mod data {
             assert_eq!(amount_font_scale("0"), 1.0);
             assert_eq!(amount_font_scale("1.500.000"), 1.0);
             assert!(amount_font_scale("12.345.678.900.000") < 1.0);
-            assert!(amount_font_scale("123456789012345678901234567890") >= 0.45);
+            assert!(amount_font_scale("123456789012345678901234567890") >= 0.4);
         }
 
         #[test]
