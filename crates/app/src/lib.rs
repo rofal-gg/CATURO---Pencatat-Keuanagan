@@ -322,7 +322,7 @@ mod data {
             window.set_form_edit_id(0);
             window.set_today_pressed(false);
             window.set_form_is_income(false);
-            data::set_amount(window, "0");
+            set_amount(window, "0");
             window.set_form_note("".into());
             Self::set_today(window);
             self.load_categories(window, false);
@@ -366,7 +366,7 @@ mod data {
             window.set_form_edit_id(id);
             window.set_today_pressed(false);
             window.set_form_is_income(income);
-            data::set_amount(window, &tx.amount.to_string());
+            set_amount(window, &tx.amount.to_string());
             window.set_form_note(tx.note.clone().into());
             window.set_form_day(format!("{:02}", tx.occurred_on.day()).into());
             window.set_form_month(format!("{:02}", tx.occurred_on.month()).into());
@@ -856,7 +856,7 @@ mod android_ui {
             move |text| {
                 if let Some(window) = window_weak.upgrade() {
                     let formatted = data::format_amount_input(&text);
-            data::set_amount(&window, &formatted);
+                    data::set_amount(&window, &formatted);
                 }
             }
         });
