@@ -110,6 +110,8 @@ component ModeButton inherits Rectangle {
         HorizontalLayout {
             Rectangle { horizontal-stretch: 1; }
             Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
                 width: root.fab ? 44px * root.scale : 24px * root.scale;
                 height: root.fab ? 44px * root.scale : 24px * root.scale;
                 border-width: root.fab ? 4px * root.scale : 0;
@@ -380,6 +382,8 @@ export component MainWindow inherits Window {
                             spacing: 12px * root.scale;
                             padding: 12px * root.scale;
                             Rectangle {
+                                horizontal-stretch: 0;
+                                vertical-stretch: 0;
                                 width: 40px * root.scale;
                                 height: 40px * root.scale;
                                 border-radius: 12px * root.scale;
@@ -470,6 +474,8 @@ export component MainWindow inherits Window {
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     Rectangle {
+                                        horizontal-stretch: 0;
+                                        vertical-stretch: 0;
                                         width: 44px * root.scale;
                                         height: 44px * root.scale;
                                         border-radius: 12px * root.scale;
@@ -708,6 +714,8 @@ export component MainWindow inherits Window {
                             opacity: 0.55;
                         }
                         Rectangle {
+                            horizontal-stretch: 0;
+                            vertical-stretch: 0;
                             x: (parent.width - Theme.mic-size * root.scale) / 2;
                             y: -22px * root.scale;
                             width: Theme.mic-size * root.scale;
@@ -800,6 +808,8 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
                     width: 44px * root.scale;
                     height: 44px * root.scale;
                     border-radius: 12px * root.scale;
@@ -862,6 +872,8 @@ export component MainWindow inherits Window {
                     padding-right: 16px * root.scale;
                     spacing: 12px * root.scale;
                     Rectangle {
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
                         width: 44px * root.scale;
                         height: 44px * root.scale;
                         border-width: 1px;
@@ -1198,6 +1210,8 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
                     width: 44px * root.scale;
                     height: 44px * root.scale;
                     border-radius: 12px * root.scale;
@@ -1285,6 +1299,8 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
                     width: 44px * root.scale;
                     height: 44px * root.scale;
                     border-radius: 12px * root.scale;

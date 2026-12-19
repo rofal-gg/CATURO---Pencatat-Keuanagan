@@ -271,3 +271,14 @@
 - Edit teruji: sheet → pensil pada `Kopi pagi` → form terisi (`25000`, `Makan & Minum`, catatan `Kopi pagi`, `19/12/2026`) → nominal diubah `30000` → "Simpan Transaksi" → toast `Kopi pagi diperbarui`, baris berubah `-Rp 30.000`.
 - Hapus teruji: sheet → tempat sampah pada `Kopi pagi` → toast `Transaksi dihapus`, baris hilang, saldo `Rp 25.000` → `Rp 50.000`.
 - Persistensi akhir: `am force-stop` + peluncuran ulang → saldo tetap `Rp 50.000`, pemasukan `+Rp 50.000`, pengeluaran `-Rp 0`, dompet `Rp 50.000`, satu transaksi `Penjualan`. Semua kriteria Tahap 4 terpenuhi dan teruji di perangkat.
+
+### Perbaikan ikon terpotong / keluar wadah (2026-12-19, lanjutan)
+- Masalah spesifik pengguna: ikon Dompet Utama di Beranda terlalu tinggi hingga terpotong, dan masih banyak ikon lain yang melebihi kotaknya.
+- Akar masalah yang ditemukan: (1) `EmptyState` menaruh `Icon` di dalam `Rectangle` 56px **tanpa x/y**, sehingga ikon menempel di kiri-atas kotak; (2) `Rectangle` wadah ikon di dalam layout tidak memiliki `horizontal-stretch/vertical-stretch: 0`, sehingga berisiko ikut meregang saat ruang layout berubah (misal skala font/density perangkat berbeda).
+- Perbaikan:
+  1. `components.slint`: `EmptyState` sekarang membungkus ikon dengan `VerticalLayout { alignment: center; HorizontalLayout { alignment: center; ... } }`, ukuran ikon 28→26 px.
+  2. Semua `Rectangle` wadah ikon (transaksi, edit/hapus, ChoiceRow, tombol header, sheet, FAB, mode nav) diberi `horizontal-stretch: 0; vertical-stretch: 0`.
+  3. `ChoiceRow` (termasuk ikon dompet) dan `TxRowView` kini memakai penyangga layout terpusat, bukan perhitungan `x/y` manual; ikon ChoiceRow 22→20 px dan TxRowView 21→20 px agar ada batas aman terhadap kotaknya.
+- Verifikasi: `FMT_EXIT=0`; `cargo check -p app --no-default-features` `CHECK_EXIT=0`; `cargo apk2 build -p app --target aarch64-linux-android` `BUILD_EXIT=0` + `Verification successful`.
+- Verifikasi visual via pratinjau headless 390×844: Beranda (atas/bawah), form, sheet Semua Transaksi, sheet Kategori, sheet Dompet, tab Laporan. Zoom 10× pada ikon dompet menunjukkan ikon tepat di tengah kotak dengan jarak aman; ikon `EmptyState` juga terpusat.
+- Verifikasi HP: APK dengan perbaikan stretch + EmptyState sudah dipasang dan diperiksa (ikon dompet terpusat, ikon Realita terpusat). APK terakhir (konversi ChoiceRow/TxRowView ke penyangga layout) belum sempat dipasang karena wireless debugging HP putus lagi saat build selesai; perubahan bersifat ekuivalen dengan pola EmptyState yang sudah teruji di HP.

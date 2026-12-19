@@ -180,16 +180,22 @@ export component TxRowView inherits Rectangle {
     HorizontalLayout {
         spacing: 10px * root.scale;
         Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             width: 40px * root.scale;
             height: 40px * root.scale;
             border-radius: 13px * root.scale;
             background: root.entry.income ? Theme.primary-soft : Theme.orange-soft;
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                name: root.entry.icon;
-                size: 21px * root.scale;
-                tint: root.entry.income ? Theme.primary-fill : Theme.orange-ink;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        name: root.entry.icon;
+                        size: 20px * root.scale;
+                        tint: root.entry.income ? Theme.primary-fill : Theme.orange-ink;
+                    }
+                }
             }
         }
         VerticalLayout {
@@ -224,6 +230,8 @@ export component TxRowView inherits Rectangle {
         if root.actions : HorizontalLayout {
             spacing: 2px * root.scale;
             Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
                 width: 34px * root.scale;
                 height: 34px * root.scale;
                 border-radius: 10px * root.scale;
@@ -240,6 +248,8 @@ export component TxRowView inherits Rectangle {
                 }
             }
             Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
                 width: 34px * root.scale;
                 height: 34px * root.scale;
                 border-radius: 10px * root.scale;
@@ -281,16 +291,22 @@ export component ChoiceRow inherits Rectangle {
         padding-left: 12px * root.scale;
         padding-right: 12px * root.scale;
         Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
             width: 40px * root.scale;
             height: 40px * root.scale;
             border-radius: 12px * root.scale;
             background: Theme.primary-soft;
-            Icon {
-                x: (parent.width - self.width) / 2;
-                y: (parent.height - self.height) / 2;
-                name: root.name;
-                size: 22px * root.scale;
-                tint: Theme.primary-dark;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        name: root.name;
+                        size: 20px * root.scale;
+                        tint: Theme.primary-dark;
+                    }
+                }
             }
         }
         VerticalLayout {
@@ -328,6 +344,8 @@ export component ChoiceRow inherits Rectangle {
 }
 
 export component HeaderIconButton inherits Rectangle {
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
     in property <IconName> name: IconName.sync;
     in property <bool> badge: false;
     in property <float> scale: 1;
@@ -417,10 +435,18 @@ export component EmptyState inherits VerticalLayout {
             height: 56px * root.scale;
             border-radius: Theme.tile-radius * root.scale;
             background: Theme.primary-soft;
-            Icon {
-                name: root.name;
-                size: 28px * root.scale;
-                tint: Theme.primary-dark;
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    Icon {
+                        name: root.name;
+                        size: 26px * root.scale;
+                        tint: Theme.primary-dark;
+                    }
+                }
             }
         }
         Rectangle { horizontal-stretch: 1; }
