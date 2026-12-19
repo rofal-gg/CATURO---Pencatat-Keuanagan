@@ -1600,8 +1600,8 @@ export component MainWindow inherits Window {
                 height: 6 * 44px * root.scale;
                 x: (parent.width - self.width) / 2;
                 for cell[index] in root.calendar-cells : Rectangle {
-                    x: (index % 7) * 44px * root.scale;
-                    y: floor(index / 7) * 44px * root.scale;
+                    x: Math.mod(index, 7) * 44px * root.scale;
+                    y: Math.floor(index / 7) * 44px * root.scale;
                     width: 44px * root.scale;
                     height: 44px * root.scale;
                     border-radius: 12px * root.scale;

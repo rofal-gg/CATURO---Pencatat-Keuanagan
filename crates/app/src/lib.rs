@@ -290,9 +290,7 @@ mod data {
             } else {
                 0
             });
-            window.set_calendar_cells(ModelRc::new(VecModel::from(calendar_cells(
-                year, month,
-            ))));
+            window.set_calendar_cells(ModelRc::new(VecModel::from(calendar_cells(year, month))));
         }
 
         pub fn open_date_picker(&self, window: &MainWindow) {
