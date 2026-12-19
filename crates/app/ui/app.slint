@@ -74,8 +74,9 @@ component DateBox inherits Rectangle {
     in property <bool> wide: false;
     in property <float> scale: 1;
 
-    width: root.wide ? 64px * root.scale : 44px * root.scale;
+    width: root.wide ? 56px * root.scale : 40px * root.scale;
     height: 48px * root.scale;
+    horizontal-stretch: 0;
     background: Theme.field;
     border-width: 1px;
     border-color: Theme.line;
@@ -99,9 +100,11 @@ component ModeButton inherits Rectangle {
     in property <bool> active: false;
     in property <bool> fab: false;
     in property <float> scale: 1;
+    in property <length> button-width;
     callback clicked();
 
-    horizontal-stretch: 1;
+    width: root.button-width;
+    horizontal-stretch: 0;
     height: 68px * root.scale;
     border-radius: 12px * root.scale;
     background: root.active && !root.fab ? Theme.primary-soft : Colors.transparent;
@@ -191,6 +194,7 @@ export component MainWindow inherits Window {
     callback request-refresh();
     callback open-form();
     callback close-form();
+    callback amount-edited(string);
     callback save-transaction();
     callback delete-transaction(int);
     callback edit-transaction(int);
@@ -213,6 +217,7 @@ export component MainWindow inherits Window {
     out property <length> all-sheet-height: min(root.height * 0.86, max(root.has-transactions ? 250px : 330px, 168px + root.all-transactions.length * 65px) * root.scale + root.bottom-inset);
     out property <length> category-sheet-height: min(root.height * 0.86, max(280px, 116px + root.categories.length * 70px) * root.scale + root.bottom-inset);
     out property <length> wallet-sheet-height: min(root.height * 0.86, max(260px, 116px + (root.wallets.length + 1) * 70px) * root.scale + root.bottom-inset);
+    out property <length> mode-button-width: (root.width - 36px * root.scale) / 3;
 
     out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
         root.active-tab == 1 ? "Asisten" :
@@ -1001,6 +1006,8 @@ export component MainWindow inherits Window {
                                 TextInput {
                                     horizontal-stretch: 1;
                                     text <=> root.form-amount;
+                                    input-type: number;
+                                    edited => { root.amount-edited(self.text); }
                                     font-size: 40px * root.scale;
                                     font-weight: 700;
                                     color: Theme.text;
@@ -1082,15 +1089,18 @@ export component MainWindow inherits Window {
                         HorizontalLayout {
                             cross-axis-alignment: center;
                             height: 48px * root.scale;
-                            spacing: 6px * root.scale;
+                            spacing: 4px * root.scale;
                             DateBox {
                                 scale: root.scale;
                                 text <=> root.form-day;
                             }
                             Text {
                                 text: "/";
+                                width: 8px * root.scale;
+                                horizontal-stretch: 0;
                                 font-size: 18px * root.scale;
                                 color: Theme.muted;
+                                horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                             DateBox {
@@ -1099,8 +1109,11 @@ export component MainWindow inherits Window {
                             }
                             Text {
                                 text: "/";
+                                width: 8px * root.scale;
+                                horizontal-stretch: 0;
                                 font-size: 18px * root.scale;
                                 color: Theme.muted;
+                                horizontal-alignment: center;
                                 vertical-alignment: center;
                             }
                             DateBox {
@@ -1108,6 +1121,7 @@ export component MainWindow inherits Window {
                                 wide: true;
                                 text <=> root.form-year;
                             }
+                            Rectangle { horizontal-stretch: 1; }
                         }
                         Button {
                             scale: root.scale;
@@ -1151,6 +1165,7 @@ export component MainWindow inherits Window {
                         spacing: 2px * root.scale;
                         ModeButton {
                             scale: root.scale;
+                            button-width: root.mode-button-width;
                             label: "Manual";
                             name: IconName.file;
                             active: true;
@@ -1158,6 +1173,7 @@ export component MainWindow inherits Window {
                         }
                         ModeButton {
                             scale: root.scale;
+                            button-width: root.mode-button-width;
                             label: "Bicara";
                             name: IconName.mic;
                             fab: true;
@@ -1166,7 +1182,8 @@ export component MainWindow inherits Window {
                         }
                         ModeButton {
                             scale: root.scale;
-                            label: "Scan Nota (2/2)";
+                            button-width: root.mode-button-width;
+                            label: "Scan Nota";
                             name: IconName.receipt;
                             active: false;
                             clicked => { root.show-notice("Scan nota — Segera hadir"); }

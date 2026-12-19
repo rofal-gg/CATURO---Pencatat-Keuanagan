@@ -478,8 +478,36 @@ mod data {
         }
     }
 
+    pub fn format_amount_input(value: &str) -> String {
+        let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
+        let digits = digits.trim_start_matches('0');
+        let digits = if digits.is_empty() { "0" } else { digits };
+        let mut grouped = String::with_capacity(digits.len() + digits.len() / 3);
+        for (index, digit) in digits.chars().enumerate() {
+            if index > 0 && (digits.len() - index).is_multiple_of(3) {
+                grouped.push('.');
+            }
+            grouped.push(digit);
+        }
+        grouped
+    }
+
     pub fn show_notice(window: &MainWindow, message: &str) {
         window.invoke_show_notice(SharedString::from(message));
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+
+        #[test]
+        fn amount_input_groups_thousands_and_keeps_digits_only() {
+            assert_eq!(format_amount_input("1500000"), "1.500.000");
+            assert_eq!(format_amount_input("25000"), "25.000");
+            assert_eq!(format_amount_input("abc12!x"), "12");
+            assert_eq!(format_amount_input(""), "0");
+            assert_eq!(format_amount_input("000"), "0");
+        }
     }
 }
 
@@ -488,6 +516,7 @@ mod android_ui {
     use super::*;
     use crate::data::{Controller, show_notice};
     use caturo_core::Repository;
+    use slint::SharedString;
 
     fn java_static_string(app: &slint::android::AndroidApp, method: &str) -> Option<String> {
         let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
@@ -671,6 +700,14 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     Controller::set_today(&window);
+                }
+            }
+        });
+        window.on_amount_edited({
+            let window_weak = window.as_weak();
+            move |text| {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_form_amount(SharedString::from(data::format_amount_input(&text)));
                 }
             }
         });
