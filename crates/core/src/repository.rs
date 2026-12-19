@@ -1,0 +1,674 @@
+use std::path::Path;
+
+use chrono::{NaiveDate, Utc};
+use rusqlite::{Connection, OptionalExtension, Row, Statement, params};
+
+use crate::error::{Error, Result};
+use crate::migrations::migrate;
+use crate::models::*;
+
+pub struct Repository {
+    conn: Connection,
+}
+
+impl Repository {
+    pub fn open(path: impl AsRef<Path>) -> Result<Self> {
+        let mut conn = Connection::open(path)?;
+        migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn in_memory() -> Result<Self> {
+        let mut conn = Connection::open_in_memory()?;
+        migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn connection(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn connection_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
+    pub fn insert_wallet(&self, wallet: &NewWallet) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO wallets (name, icon, color, opening_balance, sort_order, is_default)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                wallet.name,
+                wallet.icon,
+                wallet.color,
+                wallet.opening_balance,
+                wallet.sort_order,
+                i64::from(wallet.is_default),
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_wallets(&self) -> Result<Vec<Wallet>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, icon, color, opening_balance, sort_order, is_default, archived
+             FROM wallets ORDER BY sort_order, id",
+        )?;
+        map_rows(&mut stmt, [], |row| {
+            Ok(Wallet {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                icon: row.get(2)?,
+                color: row.get(3)?,
+                opening_balance: row.get(4)?,
+                sort_order: row.get(5)?,
+                is_default: row.get::<_, i64>(6)? != 0,
+                archived: row.get::<_, i64>(7)? != 0,
+            })
+        })
+    }
+
+    pub fn delete_wallet(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM wallets WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_default_wallet(&self, id: i64) -> Result<()> {
+        let tx = self.conn.unchecked_transaction()?;
+        tx.execute("UPDATE wallets SET is_default = 0", [])?;
+        tx.execute(
+            "UPDATE wallets SET is_default = 1 WHERE id = ?1",
+            params![id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    pub fn insert_category(&self, category: &NewCategory) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO categories (name, kind, icon, color, sort_order)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                category.name,
+                category.kind.as_str(),
+                category.icon,
+                category.color,
+                category.sort_order,
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_categories(&self, kind: Option<CategoryKind>) -> Result<Vec<Category>> {
+        match kind {
+            Some(kind) => {
+                let mut stmt = self.conn.prepare(
+                    "SELECT id, name, kind, icon, color, sort_order FROM categories
+                     WHERE kind = ?1 ORDER BY sort_order, id",
+                )?;
+                map_rows(&mut stmt, params![kind.as_str()], map_category)
+            }
+            None => {
+                let mut stmt = self.conn.prepare(
+                    "SELECT id, name, kind, icon, color, sort_order FROM categories
+                     ORDER BY kind, sort_order, id",
+                )?;
+                map_rows(&mut stmt, [], map_category)
+            }
+        }
+    }
+
+    pub fn delete_category(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM categories WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn find_category(&self, name: &str, kind: CategoryKind) -> Result<Option<Category>> {
+        Ok(self
+            .list_categories(Some(kind))?
+            .into_iter()
+            .find(|category| category.name == name))
+    }
+
+    pub fn insert_transaction(&self, transaction: &NewTransaction) -> Result<i64> {
+        match transaction.kind {
+            Kind::Adjustment => {
+                if transaction.amount == 0 {
+                    return Err(Error::InvalidAmount);
+                }
+            }
+            _ => {
+                if transaction.amount <= 0 {
+                    return Err(Error::InvalidAmount);
+                }
+            }
+        }
+        if transaction.kind == Kind::Transfer && transaction.to_wallet_id.is_none() {
+            return Err(Error::InvalidTransaction("to_wallet_id"));
+        }
+        self.conn.execute(
+            "INSERT INTO transactions
+             (wallet_id, category_id, kind, amount, to_wallet_id, note,
+              occurred_on, created_at, source, recurring_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+            params![
+                transaction.wallet_id,
+                transaction.category_id,
+                transaction.kind.as_str(),
+                transaction.amount,
+                transaction.to_wallet_id,
+                transaction.note,
+                transaction.occurred_on.format("%Y-%m-%d").to_string(),
+                now_string(),
+                transaction.source.as_str(),
+                transaction.recurring_id,
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn get_transaction(&self, id: i64) -> Result<Option<Transaction>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, wallet_id, category_id, kind, amount, to_wallet_id, note,
+                    occurred_on, created_at, source, recurring_id
+             FROM transactions WHERE id = ?1",
+        )?;
+        let mut rows = stmt.query(params![id])?;
+        match rows.next()? {
+            Some(row) => map_transaction(row).map(Some),
+            None => Ok(None),
+        }
+    }
+
+    pub fn list_transactions(&self) -> Result<Vec<Transaction>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, wallet_id, category_id, kind, amount, to_wallet_id, note,
+                    occurred_on, created_at, source, recurring_id
+             FROM transactions ORDER BY occurred_on, id",
+        )?;
+        map_rows(&mut stmt, [], map_transaction)
+    }
+
+    pub fn delete_transaction(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM transactions WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn insert_budget(&self, budget: &NewBudget) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO budgets (name, amount, period, start_on, end_on)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                budget.name,
+                budget.amount,
+                budget.period.as_str(),
+                budget.start_on.format("%Y-%m-%d").to_string(),
+                budget
+                    .end_on
+                    .map(|date| date.format("%Y-%m-%d").to_string()),
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_budgets(&self) -> Result<Vec<Budget>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, amount, period, start_on, end_on FROM budgets ORDER BY id",
+        )?;
+        map_rows(&mut stmt, [], |row| {
+            let period = Period::parse(&row.get::<_, String>(3)?)
+                .ok_or(Error::InvalidTransaction("period"))?;
+            let start_on = parse_date(row.get(4)?)?;
+            let end_on = match row.get::<_, Option<String>>(5)? {
+                Some(value) => Some(parse_date(value)?),
+                None => None,
+            };
+            Ok(Budget {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                amount: row.get(2)?,
+                period,
+                start_on,
+                end_on,
+            })
+        })
+    }
+
+    pub fn add_budget_category(&self, budget_id: i64, category_id: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR IGNORE INTO budget_categories (budget_id, category_id) VALUES (?1, ?2)",
+            params![budget_id, category_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_budget_categories(&self, budget_id: i64) -> Result<Vec<i64>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT category_id FROM budget_categories WHERE budget_id = ?1 ORDER BY category_id",
+        )?;
+        map_rows(&mut stmt, params![budget_id], |row| Ok(row.get(0)?))
+    }
+
+    pub fn delete_budget(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM budgets WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn insert_savings_goal(&self, goal: &NewSavingsGoal) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO savings_goals (name, target, target_date, color, note)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                goal.name,
+                goal.target,
+                goal.target_date.format("%Y-%m-%d").to_string(),
+                goal.color,
+                goal.note,
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_savings_goals(&self) -> Result<Vec<SavingsGoal>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, target, target_date, color, note FROM savings_goals ORDER BY id",
+        )?;
+        map_rows(&mut stmt, [], |row| {
+            Ok(SavingsGoal {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                target: row.get(2)?,
+                target_date: parse_date(row.get(3)?)?,
+                color: row.get(4)?,
+                note: row.get(5)?,
+            })
+        })
+    }
+
+    pub fn insert_savings_entry(
+        &self,
+        goal_id: i64,
+        amount: i64,
+        occurred_on: NaiveDate,
+    ) -> Result<i64> {
+        if amount <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        self.conn.execute(
+            "INSERT INTO savings_entries (goal_id, amount, occurred_on) VALUES (?1, ?2, ?3)",
+            params![goal_id, amount, occurred_on.format("%Y-%m-%d").to_string()],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_savings_entries(&self, goal_id: i64) -> Result<Vec<SavingsEntry>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, goal_id, amount, occurred_on FROM savings_entries
+             WHERE goal_id = ?1 ORDER BY occurred_on, id",
+        )?;
+        map_rows(&mut stmt, params![goal_id], |row| {
+            Ok(SavingsEntry {
+                id: row.get(0)?,
+                goal_id: row.get(1)?,
+                amount: row.get(2)?,
+                occurred_on: parse_date(row.get(3)?)?,
+            })
+        })
+    }
+
+    pub fn insert_recurring(&self, recurring: &NewRecurring) -> Result<i64> {
+        if recurring.amount <= 0 || recurring.every <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        self.conn.execute(
+            "INSERT INTO recurring
+             (name, wallet_id, category_id, kind, amount, to_wallet_id, note,
+              every, unit, next_on, end_on, mode, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![
+                recurring.name,
+                recurring.wallet_id,
+                recurring.category_id,
+                recurring.kind.as_str(),
+                recurring.amount,
+                recurring.to_wallet_id,
+                recurring.note,
+                recurring.every,
+                recurring.unit.as_str(),
+                recurring.next_on.format("%Y-%m-%d").to_string(),
+                recurring
+                    .end_on
+                    .map(|date| date.format("%Y-%m-%d").to_string()),
+                recurring.mode.as_str(),
+                now_string(),
+            ],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn list_recurring(&self) -> Result<Vec<Recurring>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, name, wallet_id, category_id, kind, amount, to_wallet_id, note,
+                    every, unit, next_on, end_on, mode, created_at
+             FROM recurring ORDER BY id",
+        )?;
+        map_rows(&mut stmt, [], |row| {
+            let kind =
+                Kind::parse(&row.get::<_, String>(4)?).ok_or(Error::InvalidTransaction("kind"))?;
+            let unit = RecurringUnit::parse(&row.get::<_, String>(9)?)
+                .ok_or(Error::InvalidTransaction("unit"))?;
+            let mode = RecurringMode::parse(&row.get::<_, String>(12)?)
+                .ok_or(Error::InvalidTransaction("mode"))?;
+            let next_on = parse_date(row.get(10)?)?;
+            let end_on = match row.get::<_, Option<String>>(11)? {
+                Some(value) => Some(parse_date(value)?),
+                None => None,
+            };
+            Ok(Recurring {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                wallet_id: row.get(2)?,
+                category_id: row.get(3)?,
+                kind,
+                amount: row.get(5)?,
+                to_wallet_id: row.get(6)?,
+                note: row.get(7)?,
+                every: row.get(8)?,
+                unit,
+                next_on,
+                end_on,
+                mode,
+                created_at: row.get(13)?,
+            })
+        })
+    }
+
+    pub fn set_recurring_next_on(&self, id: i64, next_on: NaiveDate) -> Result<()> {
+        self.conn.execute(
+            "UPDATE recurring SET next_on = ?2 WHERE id = ?1",
+            params![id, next_on.format("%Y-%m-%d").to_string()],
+        )?;
+        Ok(())
+    }
+
+    pub fn delete_recurring(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM recurring WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO settings (key, value) VALUES (?1, ?2)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn get_setting(&self, key: &str) -> Result<Option<String>> {
+        self.conn
+            .query_row(
+                "SELECT value FROM settings WHERE key = ?1",
+                params![key],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(Error::from)
+    }
+}
+
+fn map_rows<T>(
+    stmt: &mut Statement<'_>,
+    params: impl rusqlite::Params,
+    map: impl Fn(&Row<'_>) -> Result<T>,
+) -> Result<Vec<T>> {
+    let mut rows = stmt.query(params)?;
+    let mut result = Vec::new();
+    while let Some(row) = rows.next()? {
+        result.push(map(row)?);
+    }
+    Ok(result)
+}
+
+fn map_category(row: &Row<'_>) -> Result<Category> {
+    let kind = CategoryKind::parse(&row.get::<_, String>(2)?)
+        .ok_or(Error::InvalidTransaction("category kind"))?;
+    Ok(Category {
+        id: row.get(0)?,
+        name: row.get(1)?,
+        kind,
+        icon: row.get(3)?,
+        color: row.get(4)?,
+        sort_order: row.get(5)?,
+    })
+}
+
+fn map_transaction(row: &Row<'_>) -> Result<Transaction> {
+    let kind = Kind::parse(&row.get::<_, String>(3)?).ok_or(Error::InvalidTransaction("kind"))?;
+    let source =
+        Source::parse(&row.get::<_, String>(9)?).ok_or(Error::InvalidTransaction("source"))?;
+    Ok(Transaction {
+        id: row.get(0)?,
+        wallet_id: row.get(1)?,
+        category_id: row.get(2)?,
+        kind,
+        amount: row.get(4)?,
+        to_wallet_id: row.get(5)?,
+        note: row.get(6)?,
+        occurred_on: parse_date(row.get(7)?)?,
+        created_at: row.get(8)?,
+        source,
+        recurring_id: row.get(10)?,
+    })
+}
+
+fn parse_date(value: String) -> Result<NaiveDate> {
+    NaiveDate::parse_from_str(&value, "%Y-%m-%d").map_err(|_| Error::InvalidDate)
+}
+
+fn now_string() -> String {
+    Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn repo() -> Repository {
+        Repository::in_memory().unwrap()
+    }
+
+    #[test]
+    fn inserting_amount_validates_direction_by_kind() {
+        let repo = repo();
+        let base = NewTransaction {
+            wallet_id: None,
+            category_id: None,
+            kind: Kind::Expense,
+            amount: 10_000,
+            to_wallet_id: None,
+            note: String::new(),
+            occurred_on: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+            source: Source::Manual,
+            recurring_id: None,
+        };
+
+        assert!(repo.insert_transaction(&base).is_ok());
+        let negative = NewTransaction {
+            amount: -10_000,
+            ..base.clone()
+        };
+        assert!(matches!(
+            repo.insert_transaction(&negative),
+            Err(Error::InvalidAmount)
+        ));
+        let zero = NewTransaction {
+            amount: 0,
+            kind: Kind::Income,
+            ..base.clone()
+        };
+        assert!(matches!(
+            repo.insert_transaction(&zero),
+            Err(Error::InvalidAmount)
+        ));
+        let adjustment = NewTransaction {
+            amount: -10_000,
+            kind: Kind::Adjustment,
+            ..base.clone()
+        };
+        assert!(repo.insert_transaction(&adjustment).is_ok());
+        let transfer = NewTransaction {
+            kind: Kind::Transfer,
+            ..base
+        };
+        assert!(matches!(
+            repo.insert_transaction(&transfer),
+            Err(Error::InvalidTransaction("to_wallet_id"))
+        ));
+    }
+
+    #[test]
+    fn deleting_category_or_wallet_keeps_transactions() {
+        let repo = repo();
+        let wallet_id = repo
+            .insert_wallet(&NewWallet {
+                name: "Dompet Cadangan".into(),
+                icon: String::new(),
+                color: String::new(),
+                opening_balance: 0,
+                sort_order: 1,
+                is_default: false,
+            })
+            .unwrap();
+        let category_id = repo
+            .insert_category(&NewCategory {
+                name: "Kopi".into(),
+                kind: CategoryKind::Expense,
+                icon: String::new(),
+                color: String::new(),
+                sort_order: 9,
+            })
+            .unwrap();
+        repo.insert_transaction(&NewTransaction {
+            wallet_id: Some(wallet_id),
+            category_id: Some(category_id),
+            kind: Kind::Expense,
+            amount: 25_000,
+            to_wallet_id: None,
+            note: "Kopi".into(),
+            occurred_on: NaiveDate::from_ymd_opt(2026, 1, 2).unwrap(),
+            source: Source::Manual,
+            recurring_id: None,
+        })
+        .unwrap();
+
+        repo.delete_category(category_id).unwrap();
+        repo.delete_wallet(wallet_id).unwrap();
+
+        let transactions = repo.list_transactions().unwrap();
+        assert_eq!(transactions.len(), 1);
+        assert_eq!(transactions[0].category_id, None);
+        assert_eq!(transactions[0].wallet_id, None);
+        assert_eq!(transactions[0].amount, 25_000);
+    }
+
+    #[test]
+    fn category_and_wallet_seeding_and_settings() {
+        let repo = repo();
+        assert_eq!(repo.list_wallets().unwrap().len(), 1);
+        assert_eq!(repo.list_categories(None).unwrap().len(), 11);
+        assert_eq!(
+            repo.list_categories(Some(CategoryKind::Expense))
+                .unwrap()
+                .len(),
+            6
+        );
+        assert_eq!(
+            repo.list_categories(Some(CategoryKind::Income))
+                .unwrap()
+                .len(),
+            5
+        );
+
+        repo.set_setting("pin", "123456").unwrap();
+        assert_eq!(repo.get_setting("pin").unwrap(), Some("123456".into()));
+        assert_eq!(repo.get_setting("missing").unwrap(), None);
+    }
+
+    #[test]
+    fn recurring_and_budget_crud() {
+        let repo = repo();
+        let budget_id = repo
+            .insert_budget(&NewBudget {
+                name: "Makan".into(),
+                amount: 1_000_000,
+                period: Period::Monthly,
+                start_on: NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+                end_on: None,
+            })
+            .unwrap();
+        let category_id = repo.list_categories(Some(CategoryKind::Expense)).unwrap()[0].id;
+        repo.add_budget_category(budget_id, category_id).unwrap();
+        repo.add_budget_category(budget_id, category_id).unwrap();
+        assert_eq!(
+            repo.list_budget_categories(budget_id).unwrap(),
+            vec![category_id]
+        );
+        assert_eq!(repo.list_budgets().unwrap().len(), 1);
+
+        let recurring_id = repo
+            .insert_recurring(&NewRecurring {
+                name: "Gaji".into(),
+                wallet_id: None,
+                category_id: None,
+                kind: Kind::Income,
+                amount: 5_000_000,
+                to_wallet_id: None,
+                note: String::new(),
+                every: 1,
+                unit: RecurringUnit::Month,
+                next_on: NaiveDate::from_ymd_opt(2026, 1, 31).unwrap(),
+                end_on: None,
+                mode: RecurringMode::Auto,
+            })
+            .unwrap();
+        repo.set_recurring_next_on(recurring_id, NaiveDate::from_ymd_opt(2026, 2, 28).unwrap())
+            .unwrap();
+        let recurring = repo.list_recurring().unwrap().remove(0);
+        assert_eq!(
+            recurring.next_on,
+            NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
+        );
+        assert_eq!(recurring.amount, 5_000_000);
+    }
+
+    #[test]
+    fn savings_goals_and_entries() {
+        let repo = repo();
+        let goal_id = repo
+            .insert_savings_goal(&NewSavingsGoal {
+                name: "Liburan".into(),
+                target: 10_000_000,
+                target_date: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+                color: String::new(),
+                note: String::new(),
+            })
+            .unwrap();
+        repo.insert_savings_entry(
+            goal_id,
+            1_000_000,
+            NaiveDate::from_ymd_opt(2026, 1, 1).unwrap(),
+        )
+        .unwrap();
+        assert!(matches!(
+            repo.insert_savings_entry(goal_id, -1, NaiveDate::from_ymd_opt(2026, 1, 1).unwrap()),
+            Err(Error::InvalidAmount)
+        ));
+        assert_eq!(repo.list_savings_goals().unwrap().len(), 1);
+        assert_eq!(repo.list_savings_entries(goal_id).unwrap().len(), 1);
+    }
+}

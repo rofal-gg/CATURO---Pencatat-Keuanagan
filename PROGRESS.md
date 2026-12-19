@@ -207,3 +207,16 @@
 - Skill `ui-desain-slint` ditambah aturan: teks dalam chip/tombol wajib rata tengah kedua sumbu agar simetris.
 - Verifikasi HP: pada 360dp dan 390dp, "Mulai dari sini" dan "Kerangka laporan" terlihat rata tengah dan utuh; pengaturan layar serta `debug.layout` dikembalikan.
 - Verifikasi ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `TEST_CORE_EXIT=0`; `TEST_OCR_STT_EXIT=0` (5 passed); `BUILD_ALL_EXIT=0` (`16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`); `aapt2 dump permissions` hanya `RECORD_AUDIO`.
+
+## Tahap 3 — Database dan logika (2026-12-19)
+- Skill dimuat: data-keuangan, verifikasi-tahap. Lingkup: **hanya `crates/core`**; `crates/ai` dan `crates/app` tidak diubah (keduanya tidak bergantung pada `core`, jadi APK tidak perlu dibangun ulang).
+- Dependensi via `cargo add`: `rusqlite 0.44.0` dengan feature `bundled` dan `chrono 0.4.46`; `Cargo.lock` diperbarui. Tidak ada dependensi baru di luar itu.
+- Modul baru: `error.rs`, `models.rs`, `money.rs`, `migrations.rs`, `repository.rs`, `balance.rs`, `budget.rs`, `recurring.rs`, `csv.rs`, `utterance.rs`.
+- Migrasi bernomor memakai `PRAGMA user_version` (versi 2): skema tabel `wallets`, `categories`, `transactions`, `budgets` + `budget_categories`, `savings_goals` + `savings_entries`, `recurring`, `settings`; `foreign_keys = ON`; seed 6 kategori pengeluaran, 5 kategori pemasukan, dan dompet `Dompet Utama` saldo 0. `ON DELETE SET NULL` menjaga transaksi tetap ada saat kategori/dompet dihapus.
+- Aturan uang: `i64` Rupiah, `amount > 0` kecuali `adjustment`, arah dari `kind`, transfer tidak masuk arus kas, saldo dihitung dari transaksi (tidak ada kolom saldo tersimpan), tampilan `Rp 1.250.000`.
+- Anggaran: rentang `daily`/`weekly`/`monthly`/`custom` dengan `end_on` eksplisit; `spent` hanya menjumlahkan expense pada kategori terpilih dan tanggal dalam rentang; status `remaining`/`exceeded`.
+- Transaksi rutin: tanggal 31 jatuh ke akhir bulan pendek namun **kembali ke tanggal 31** pada bulan berikutnya (anchor ke tanggal asli, bukan tanggal hasil clamp); `end_on` dihormati; mode `auto` membuat transaksi sekali saja (guard `recurring_id` + `occurred_on`), mode `remind` tidak membuat transaksi.
+- `parse_utterance`: deterministik, mengenali kata angka Indonesia, `15rb`, `1,5 juta`, `Rp15.000`, dan tidak menebak saat tidak ada angka; menghasilkan draf `{amount, kind, category, note}` untuk dikonfirmasi (`into_new_transaction` dengan `Source::Voice`).
+- CSV: maksimal 5000 baris, ringkasan + baris bermasalah dikembalikan sebelum simpan, kategori tak dikenal jatuh ke `Lain-lain`, seluruh baris valid disimpan dalam satu transaksi database.
+- Verifikasi lokal: `FMT_EXIT=0`; `CLIPPY_EXIT=0` (`cargo clippy -p core -- -D warnings`); `TEST_EXIT=0` — **36 passed / 0 failed**, doc-test 0. `cargo test` lolos → kriteria Tahap 3 terpenuhi.
+- Belum diuji: integrasi UI Tahap 4+, build APK, aapt2, dan uji HP — sesuai permintaan, tahap ini hanya `crates/core`. Belum di-commit; menunggu perintah berikutnya.
