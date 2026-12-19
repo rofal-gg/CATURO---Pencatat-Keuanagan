@@ -48,21 +48,33 @@ component SegmentButton inherits Rectangle {
     in property <string> text;
     in property <bool> active: false;
     in property <float> scale: 1;
+    in property <color> accent: Theme.primary-dark;
     callback clicked();
 
     horizontal-stretch: 1;
-    border-radius: 10px * root.scale;
+    height: 52px * root.scale;
+    border-radius: 12px * root.scale;
     background: root.active ? Theme.card : Colors.transparent;
     drop-shadow-offset-y: root.active ? 2px : 0;
     drop-shadow-blur: root.active ? 8px : 0;
     drop-shadow-color: #1f293714;
-    Text {
-        text: root.text;
-        font-size: 15px * root.scale;
-        font-weight: 600;
-        color: root.active ? Theme.primary-dark : Theme.muted;
-        horizontal-alignment: center;
-        vertical-alignment: center;
+    VerticalLayout {
+        alignment: center;
+        Text {
+            text: root.text;
+            font-size: 15px * root.scale;
+            font-weight: 600;
+            color: root.active ? root.accent : Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.active : Rectangle {
+            x: (parent.width - 48px * root.scale) / 2;
+            width: 48px * root.scale;
+            height: 3px * root.scale;
+            border-radius: 2px * root.scale;
+            background: root.accent;
+        }
     }
     TouchArea {
         clicked => { root.clicked(); }
@@ -184,6 +196,10 @@ export component MainWindow inherits Window {
     in-out property <string> form-day: "01";
     in-out property <string> form-month: "01";
     in-out property <string> form-year: "2026";
+    in-out property <float> amount-font-scale: 1;
+    in-out property <bool> today-pressed: false;
+    out property <color> tx-accent: root.form-is-income ? Theme.income-green : Theme.expense-red;
+    out property <color> tx-accent-soft: root.form-is-income ? Theme.income-green-soft : Theme.expense-red-soft;
 
     in-out property <bool> category-sheet-open: false;
     in-out property <bool> wallet-sheet-open: false;
@@ -205,6 +221,7 @@ export component MainWindow inherits Window {
     callback select-wallet(int);
     callback open-all();
     callback set-today();
+    callback pick-date();
     callback toggle-balance();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
@@ -270,6 +287,14 @@ export component MainWindow inherits Window {
     show-notice(message) => {
         root.notice-text = message;
         notice-timer.running = true;
+    }
+
+    today-timer := Timer {
+        interval: 900ms;
+        triggered => {
+            root.today-pressed = false;
+            today-timer.running = false;
+        }
     }
 
     VerticalLayout {
@@ -660,11 +685,16 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 padding-left: 12px * root.scale;
                                 padding-right: 12px * root.scale;
-                                if !root.has-transactions : EmptyState {
-                                    scale: root.scale;
-                                    name: IconName.receipt;
-                                    title: "Belum ada transaksi";
-                                    description: "Transaksi terbarumu akan muncul di sini.";
+                                if !root.has-transactions : Rectangle {
+                                    height: 176px * root.scale;
+                                    EmptyState {
+                                        scale: root.scale;
+                                        padding-top: 20px * root.scale;
+                                        padding-bottom: 20px * root.scale;
+                                        name: IconName.receipt;
+                                        title: "Belum ada transaksi";
+                                        description: "Transaksi terbarumu akan muncul di sini.";
+                                    }
                                 }
                                 for row in root.recent-transactions : TxRowView {
                                     entry: row;
@@ -947,15 +977,16 @@ export component MainWindow inherits Window {
                     padding-right: Theme.page-padding * root.scale;
 
                     Rectangle {
-                        height: 52px * root.scale;
+                        height: 64px * root.scale;
                         border-radius: Theme.control-radius * root.scale;
                         background: Theme.subtle;
                         HorizontalLayout {
                             cross-axis-alignment: center;
                             spacing: 4px * root.scale;
-                            padding: 4px * root.scale;
+                            padding: 6px * root.scale;
                             SegmentButton {
                                 scale: root.scale;
+                                accent: root.tx-accent;
                                 text: "Pengeluaran";
                                 active: !root.form-is-income;
                                 clicked => {
@@ -965,6 +996,7 @@ export component MainWindow inherits Window {
                             }
                             SegmentButton {
                                 scale: root.scale;
+                                accent: root.tx-accent;
                                 text: "Pemasukan";
                                 active: root.form-is-income;
                                 clicked => {
@@ -978,7 +1010,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         height: 116px * root.scale;
                         border-width: 1px;
-                        border-color: Theme.line;
+                        border-color: root.tx-accent-soft;
                         border-radius: Theme.card-radius * root.scale;
                         background: Theme.card;
                         drop-shadow-offset-y: 8px * root.scale;
