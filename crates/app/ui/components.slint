@@ -86,6 +86,7 @@ export component Chip inherits Rectangle {
         root.tone == ChipTone.neutral ? Theme.subtle : Theme.primary-soft;
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         padding-left: 12px * root.scale;
         padding-right: 12px * root.scale;
         Text {
@@ -139,6 +140,7 @@ export component SectionHeading inherits Rectangle {
 
     height: 44px * root.scale;
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: 16px * root.scale;
         Text {
             text: root.title;
@@ -178,6 +180,7 @@ export component TxRowView inherits Rectangle {
     }
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: 10px * root.scale;
         Rectangle {
             horizontal-stretch: 0;
@@ -189,6 +192,7 @@ export component TxRowView inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
+                    cross-axis-alignment: center;
                     alignment: center;
                     Icon {
                         name: root.entry.icon;
@@ -287,6 +291,7 @@ export component ChoiceRow inherits Rectangle {
     border-color: Theme.line;
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         spacing: 12px * root.scale;
         padding-left: 12px * root.scale;
         padding-right: 12px * root.scale;
@@ -300,6 +305,7 @@ export component ChoiceRow inherits Rectangle {
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
+                    cross-axis-alignment: center;
                     alignment: center;
                     Icon {
                         name: root.name;
@@ -397,6 +403,7 @@ export component NavItem inherits Rectangle {
         spacing: 4px * root.scale;
         alignment: center;
         HorizontalLayout {
+            cross-axis-alignment: center;
             Rectangle { horizontal-stretch: 1; }
             Icon {
                 name: root.name;
@@ -429,6 +436,7 @@ export component EmptyState inherits VerticalLayout {
     alignment: center;
 
     HorizontalLayout {
+        cross-axis-alignment: center;
         Rectangle { horizontal-stretch: 1; }
         Rectangle {
             width: 56px * root.scale;
@@ -440,6 +448,7 @@ export component EmptyState inherits VerticalLayout {
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
+                    cross-axis-alignment: center;
                     alignment: center;
                     Icon {
                         name: root.name;
