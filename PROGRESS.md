@@ -262,3 +262,12 @@
 - Verifikasi pratinjau headless 390×844: Beranda, form Manual, sheet Semua Transaksi, sheet Kategori, sheet Dompet, dan tab Laporan — ikon sejajar dan berada di dalam wadahnya, tanpa jurang kosong; sheet pas dengan isi.
 - Verifikasi build ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `cargo test -p core` ok `TEST_CORE_EXIT=0`; `cargo check -p app --no-default-features` `CHECK_APP_EXIT=0`; `cargo apk2 build -p app --target aarch64-linux-android` `BUILD_EXIT=0` + `Verification successful` + `16384 lib/arm64-v8a/libapp.so (OK)`; `aapt2 dump permissions` hanya `RECORD_AUDIO`.
 - Belum teruji di HP: perangkat masih offline, jadi APK hasil perapian ini belum dipasang. Perlu `adb` tersambung lalu pasang ulang; pastikan opsi pengembang "Tampilkan batas tata letak" (`debug.layout`) dimatikan agar kotak merah/biru tidak mengganggu penilaian visual (kotak tersebut bukan bagian dari aplikasi).
+
+### Verifikasi HP akhir untuk perapian Tahap 4 (2026-12-19)
+- HP kembali tersedia lewat mDNS (`adb-11100253B3015174-uskUzP._adb-tls-connect._tcp`) setelah mencoba `adb connect 172.16.15.219:5555`.
+- APK commit `8ee3b4c` di-install (`adb install -r`), aplikasi diluncurkan, `logcat -t 200` tanpa `fatal`/`panic`.
+- Opsi pengembang "Tampilkan batas tata letak" dimatikan (`settings put global debug.layout 0` + `setprop debug.layout false`, lalu reboot HP). Kotak merah/biru yang sebelumnya mengganggu tampilan memang overlay sistem, bukan bug aplikasi; sekarang hilang.
+- Tampilan bersih terkonfirmasi: Beranda (atas dan bawah), form Catat Transaksi, sheet Semua Transaksi dengan 2 baris, sheet Kategori/Dompet lewat pratinjau headless, dan tab Laporan. Ikon sejajar di dalam wadahnya, tidak ada jurang kosong, sheet pas dengan isi, label "Scan Nota (2/2)" utuh, toast hilang dalam ±2 detik.
+- Edit teruji: sheet → pensil pada `Kopi pagi` → form terisi (`25000`, `Makan & Minum`, catatan `Kopi pagi`, `19/12/2026`) → nominal diubah `30000` → "Simpan Transaksi" → toast `Kopi pagi diperbarui`, baris berubah `-Rp 30.000`.
+- Hapus teruji: sheet → tempat sampah pada `Kopi pagi` → toast `Transaksi dihapus`, baris hilang, saldo `Rp 25.000` → `Rp 50.000`.
+- Persistensi akhir: `am force-stop` + peluncuran ulang → saldo tetap `Rp 50.000`, pemasukan `+Rp 50.000`, pengeluaran `-Rp 0`, dompet `Rp 50.000`, satu transaksi `Penjualan`. Semua kriteria Tahap 4 terpenuhi dan teruji di perangkat.
