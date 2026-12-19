@@ -244,7 +244,7 @@ export component MainWindow inherits Window {
     in-out property <string> form-month: "01";
     in-out property <string> form-year: "2026";
     out property <string> form-date-label: root.form-day + "/" + root.form-month + "/" + root.form-year;
-    out property <float> amount-font-scale: clamp(9.0 / max(root.form-amount.length, 9), 0.45, 1.0);
+    in-out property <float> amount-font-scale: 1;
     in-out property <bool> today-pressed: false;
     out property <color> tx-accent: root.form-is-income ? Theme.income-green : Theme.expense-red;
     out property <color> tx-accent-soft: root.form-is-income ? Theme.income-green-soft : Theme.expense-red-soft;

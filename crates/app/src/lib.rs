@@ -322,7 +322,7 @@ mod data {
             window.set_form_edit_id(0);
             window.set_today_pressed(false);
             window.set_form_is_income(false);
-            window.set_form_amount("0".into());
+            data::set_amount(window, "0");
             window.set_form_note("".into());
             Self::set_today(window);
             self.load_categories(window, false);
@@ -366,7 +366,7 @@ mod data {
             window.set_form_edit_id(id);
             window.set_today_pressed(false);
             window.set_form_is_income(income);
-            window.set_form_amount(tx.amount.to_string().into());
+            data::set_amount(window, &tx.amount.to_string());
             window.set_form_note(tx.note.clone().into());
             window.set_form_day(format!("{:02}", tx.occurred_on.day()).into());
             window.set_form_month(format!("{:02}", tx.occurred_on.month()).into());
@@ -536,6 +536,16 @@ mod data {
         }
     }
 
+    pub fn amount_font_scale(value: &str) -> f32 {
+        let length = value.chars().count().max(9) as f32;
+        (9.0 / length).clamp(0.45, 1.0)
+    }
+
+    pub fn set_amount(window: &MainWindow, value: &str) {
+        window.set_form_amount(SharedString::from(value));
+        window.set_amount_font_scale(amount_font_scale(value));
+    }
+
     pub fn month_length(year: i32, month: u32) -> u32 {
         let Some(first) = NaiveDate::from_ymd_opt(year, month, 1) else {
             return 30;
@@ -594,6 +604,14 @@ mod data {
             assert_eq!(format_amount_input("abc12!x"), "12");
             assert_eq!(format_amount_input(""), "0");
             assert_eq!(format_amount_input("000"), "0");
+        }
+
+        #[test]
+        fn amount_font_shrinks_for_long_numbers() {
+            assert_eq!(amount_font_scale("0"), 1.0);
+            assert_eq!(amount_font_scale("1.500.000"), 1.0);
+            assert!(amount_font_scale("12.345.678.900.000") < 1.0);
+            assert!(amount_font_scale("123456789012345678901234567890") >= 0.45);
         }
 
         #[test]
@@ -837,7 +855,8 @@ mod android_ui {
             let window_weak = window.as_weak();
             move |text| {
                 if let Some(window) = window_weak.upgrade() {
-                    window.set_form_amount(SharedString::from(data::format_amount_input(&text)));
+                    let formatted = data::format_amount_input(&text);
+            data::set_amount(&window, &formatted);
                 }
             }
         });
