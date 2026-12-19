@@ -101,7 +101,7 @@ component ModeButton inherits Rectangle {
     callback clicked();
 
     horizontal-stretch: 1;
-    height: 60px * root.scale;
+    height: 68px * root.scale;
     border-radius: 12px * root.scale;
     background: root.active && !root.fab ? Theme.primary-soft : Colors.transparent;
     VerticalLayout {
@@ -128,7 +128,7 @@ component ModeButton inherits Rectangle {
         }
         Text {
             text: root.label;
-            font-size: 13px * root.scale;
+            font-size: 12px * root.scale;
             font-weight: 600;
             color: root.active || root.fab ? Theme.primary-dark : Theme.muted;
             horizontal-alignment: center;
@@ -206,7 +206,9 @@ export component MainWindow inherits Window {
     out property <length> nav-item-width: (root.width - 16px * root.scale) / 5;
     out property <length> header-height: (16px + 64px + 8px + 44px + 8px) * root.scale + root.top-inset;
     out property <length> heading-height: (root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px) * root.scale;
-    out property <length> sheet-height: min(root.height * 0.82, 600px * root.scale);
+    out property <length> all-sheet-height: min(root.height * 0.86, max(root.has-transactions ? 250px : 330px, 168px + root.all-transactions.length * 65px) * root.scale + root.bottom-inset);
+    out property <length> category-sheet-height: min(root.height * 0.86, max(280px, 116px + root.categories.length * 70px) * root.scale + root.bottom-inset);
+    out property <length> wallet-sheet-height: min(root.height * 0.86, max(260px, 116px + (root.wallets.length + 1) * 70px) * root.scale + root.bottom-inset);
 
     out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
         root.active-tab == 1 ? "Asisten" :
@@ -360,13 +362,13 @@ export component MainWindow inherits Window {
         Rectangle {
             vertical-stretch: 1;
             if root.active-tab == 0 : Flickable {
-                content-height: 950px * root.scale;
+                content-height: 1030px * root.scale;
                 VerticalLayout {
                     alignment: start;
                     spacing: 16px * root.scale;
                     padding-left: Theme.page-padding * root.scale;
                     padding-right: Theme.page-padding * root.scale;
-                    padding-bottom: 20px * root.scale;
+                    padding-bottom: 100px * root.scale;
 
                     if root.promo-visible : Rectangle {
                         height: 118px * root.scale;
@@ -654,10 +656,12 @@ export component MainWindow inherits Window {
                 }
             }
             if root.active-tab != 0 : EmptyState {
-                vertical-stretch: 1;
+                vertical-stretch: 0;
+                alignment: start;
+                padding-top: 32px * root.scale;
                 scale: root.scale;
                 name: root.tab-icon;
-                title: "Belum ada konten";
+                title: "Segera hadir";
                 description: "Konten tab ini akan hadir di tahap berikutnya.";
             }
         }
@@ -695,11 +699,11 @@ export component MainWindow inherits Window {
                         width: root.nav-item-width;
                         height: Theme.nav-item-height * root.scale;
                         Rectangle {
-                            x: (parent.width - 92px * root.scale) / 2;
-                            y: -36px * root.scale;
-                            width: 92px * root.scale;
-                            height: 92px * root.scale;
-                            border-radius: 46px * root.scale;
+                            x: (parent.width - 80px * root.scale) / 2;
+                            y: -28px * root.scale;
+                            width: 80px * root.scale;
+                            height: 80px * root.scale;
+                            border-radius: 40px * root.scale;
                             background: Theme.primary-soft;
                             opacity: 0.55;
                         }
@@ -752,8 +756,8 @@ export component MainWindow inherits Window {
         }
     }
     if root.all-sheet-open : Rectangle {
-        y: root.height - root.sheet-height;
-        height: root.sheet-height;
+        y: root.height - root.all-sheet-height;
+        height: root.all-sheet-height;
         background: Theme.card;
         border-top-left-radius: Theme.card-radius * root.scale;
         border-top-right-radius: Theme.card-radius * root.scale;
@@ -904,6 +908,7 @@ export component MainWindow inherits Window {
                 vertical-stretch: 1;
                 content-height: 820px * root.scale;
                 VerticalLayout {
+                    alignment: start;
                     spacing: 16px * root.scale;
                     padding-top: 16px * root.scale;
                     padding-bottom: 16px * root.scale;
@@ -1101,7 +1106,7 @@ export component MainWindow inherits Window {
             }
 
             Rectangle {
-                height: 80px * root.scale + root.bottom-inset;
+                height: 88px * root.scale + root.bottom-inset;
                 background: Theme.card;
                 VerticalLayout {
                     Rectangle {
@@ -1149,8 +1154,8 @@ export component MainWindow inherits Window {
         }
     }
     if root.category-sheet-open : Rectangle {
-        y: root.height - root.sheet-height;
-        height: root.sheet-height;
+        y: root.height - root.category-sheet-height;
+        height: root.category-sheet-height;
         background: Theme.card;
         border-top-left-radius: Theme.card-radius * root.scale;
         border-top-right-radius: Theme.card-radius * root.scale;
@@ -1236,8 +1241,8 @@ export component MainWindow inherits Window {
         }
     }
     if root.wallet-sheet-open : Rectangle {
-        y: root.height - 380px * root.scale;
-        height: 380px * root.scale;
+        y: root.height - root.wallet-sheet-height;
+        height: root.wallet-sheet-height;
         background: Theme.card;
         border-top-left-radius: Theme.card-radius * root.scale;
         border-top-right-radius: Theme.card-radius * root.scale;

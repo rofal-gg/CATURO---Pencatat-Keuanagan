@@ -31,6 +31,8 @@ export component Icon inherits Image {
 
     width: root.size;
     height: root.size;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
     colorize: root.tint;
     source:
         root.name == IconName.home ? @image-url("icons/home.svg") :

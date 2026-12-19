@@ -248,3 +248,17 @@
 - Build rilis + keystore masih Tahap 13.
 - Langkah uji manual di HP (maksimal 5): pasang APK terakhir; buka "Lihat Semua" → ketuk pensil → ubah nominal jadi `30000` → Simpan, cek saldo `Rp -30.000`; buka "Lihat Semua" → ketuk tempat sampah → cek saldo `Rp 0` dan daftar kosong; ketuk tombol header dan pastikan toast hilang dalam ±2 detik; `am force-stop id.caturo.tahap1a` lalu buka lagi dan cek saldo tetap; pastikan sheet kategori berubah saat segmented "Pemasukan" dipilih.
 - Perubahan belum di-commit pada saat catatan ini dibuat.
+
+### Perapian tata letak dan ikon Tahap 4 (2026-12-19)
+- Masalah yang dilaporkan pengguna: ikon di hampir semua layar terkesan keluar dari batas/wadahnya, tidak simetris, dan banyak ruang kosong yang tidak jelas.
+- Metode: karena HP offline (`adb devices` kosong, `ping 172.16.15.219` timeout), dibuat harness pratinjau headless sementara di `/var/folders/.../opencode/caturo-preview` yang menyalin `crates/app/ui` dan merender `MainWindow` dengan `MinimalSoftwareWindow` ke PNG. Ini hanya alat uji di luar repo, bukan bagian aplikasi.
+- Perbaikan kode:
+  1. `components.slint`: `Icon` diberi `horizontal-stretch: 0` dan `vertical-stretch: 0` sehingga layout tidak meregangkan SVG melebihi ukuran `size`.
+  2. `app.slint`: `alignment: start` pada `VerticalLayout` form dan Beranda; `vertical-stretch: 0` pada baris aksi cepat — menghilangkan jurang kosong antara label "Aksi cepat" dengan ubin, dan antara "Catatan (opsional)" dengan kolomnya.
+  3. Tinggi sheet sekarang mengikuti jumlah baris, bukan tinggi tetap: `all-sheet-height`, `category-sheet-height`, `wallet-sheet-height` (dibatasi `0.86 * height`). Sheet "Semua Transaksi" yang hanya berisi 1 baris tidak lagi menyisakan ±400 px ruang kosong.
+  4. `ModeButton` dinaikkan 60→68 px dan bilah mode bawah 80→88 px; label "Scan Nota (2/2)" diperkecil ke 12 px agar tidak terpotong dan tidak bertabrakan dengan FAB.
+  5. Tab kosong (Asisten/Laporan/Realita): `EmptyState` kini rata atas dengan `padding-top`, judul "Segera hadir", sehingga tidak mengambang di tengah ruang kosong.
+  6. Halo FAB mikrofon diperkecil 92→80 px dan `padding-bottom` Beranda diperbesar 20→100 px (`content-height` 950→1030 px) agar konten tidak lewat di bawah FAB.
+- Verifikasi pratinjau headless 390×844: Beranda, form Manual, sheet Semua Transaksi, sheet Kategori, sheet Dompet, dan tab Laporan — ikon sejajar dan berada di dalam wadahnya, tanpa jurang kosong; sheet pas dengan isi.
+- Verifikasi build ulang: `FMT_EXIT=0`; `CLIPPY_EXIT=0`; `cargo test -p core` ok `TEST_CORE_EXIT=0`; `cargo check -p app --no-default-features` `CHECK_APP_EXIT=0`; `cargo apk2 build -p app --target aarch64-linux-android` `BUILD_EXIT=0` + `Verification successful` + `16384 lib/arm64-v8a/libapp.so (OK)`; `aapt2 dump permissions` hanya `RECORD_AUDIO`.
+- Belum teruji di HP: perangkat masih offline, jadi APK hasil perapian ini belum dipasang. Perlu `adb` tersambung lalu pasang ulang; pastikan opsi pengembang "Tampilkan batas tata letak" (`debug.layout`) dimatikan agar kotak merah/biru tidak mengganggu penilaian visual (kotak tersebut bukan bagian dari aplikasi).
