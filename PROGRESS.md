@@ -220,3 +220,31 @@
 - CSV: maksimal 5000 baris, ringkasan + baris bermasalah dikembalikan sebelum simpan, kategori tak dikenal jatuh ke `Lain-lain`, seluruh baris valid disimpan dalam satu transaksi database.
 - Verifikasi lokal: `FMT_EXIT=0`; `CLIPPY_EXIT=0` (`cargo clippy -p core -- -D warnings`); `TEST_EXIT=0` — **36 passed / 0 failed**, doc-test 0. `cargo test` lolos → kriteria Tahap 3 terpenuhi.
 - Belum diuji: integrasi UI Tahap 4+, build APK, aapt2, dan uji HP — sesuai permintaan, tahap ini hanya `crates/core`. Belum di-commit; menunggu perintah berikutnya.
+
+## Tahap 4 — Beranda dan Catat Transaksi Manual dengan data asli (2026-12-19)
+- Skill dimuat: ui-desain-slint, data-keuangan, verifikasi-tahap, remote-macos-build (we're directly on Mac).
+- Lingkup: `crates/core` + `crates/app`. Dependensi baru di app via `cargo add`: `core` (path, di-alias `caturo_core` agar tidak tabrah dengan crate `core` bawaan) dan `chrono 0.4.46`; `Cargo.lock` diperbarui.
+- `crates/core`: `balance.rs` ternyata belum dideklarasikan di `lib.rs` — sekarang `pub mod balance` + re-export `Cashflow/cashflow/total_balance/wallet_balance`. `Cashflow` diberi derive `Default`. `Repository::update_transaction(id, &NewTransaction)` ditambahkan dengan validasi yang sama seperti insert (helper `validate_transaction`), mengembalikan `InvalidTransaction("id")` bila tidak ada baris. 1 uji baru: **41 passed / 0 failed**.
+- JNI: `MainActivity.filesDir()` baru; Rust membuka SQLite di `<filesDir>/caturo.sqlite3` lewat `Repository::open`, sehingga data bertahan setelah force-stop.
+- UI (`app.slint`, `components.slint`, 16 ikon SVG baru): Beranda memakai saldo/arus kas/dompet/transaksi asli dari SQLite (kartu saldo + eye toggle, Dompet Saya, 4 aksi cepat, Transaksi Terbaru, sheet "Semua Transaksi" dengan tombol edit/hapus per baris). Layar penuh "Catat Transaksi" memakai segmented Pengeluaran/Pemasukan, input nominal, pemilih dompet (sheet), pemilih kategori (sheet, kategori sesuai `kind` dari DB), catatan, pemilih tanggal (DD/MM/YYYY + "Hari ini"), "Simpan Transaksi", dan tombol "Hapus Transaksi" saat mengedit. Tab Bicara/Scan Nota dan fitur Transfer/Rutin/Kelola diberi pemberitahuan "Segera hadir" (tidak ada tombol palsu aktif).
+- Controller Rust (`crates/app/src/lib.rs`) memetakan `Transaction` → `TxRow`, mengisi `VecModel`, serta callback refresh/save/edit/delete/picker. Semua uang tetap `i64` Rupiah; tampilan `Rp 25.000` melalui `money::format_rupiah`.
+- Perbaikan selama uji: (1) notifikasi tidak hilang karena Rust menulis `notice-text` langsung, melewati timer Slint — diubah menjadi callback `show-notice(string)` yang memulai ulang timer; (2) detail dompet menampilkan saldo asli (`Rp -25.000`) bukan "Utama"; (3) `alignment: start` + `vertical-stretch: 0` pada aksi cepat agar tidak ada jarak kosong besar.
+
+### Verifikasi build (output ringkas)
+- `cargo fmt --all --check` `FMT_EXIT=0` (setelah `cargo fmt --all`); `cargo clippy -p core -- -D warnings` `CLIPPY_EXIT=0`; `cargo test -p core` 41 passed / 0 failed `TEST_CORE_EXIT=0`; `cargo test -p ai` `TEST_AI_EXIT=0`.
+- `export ANDROID_NDK_ROOT=$NDK_HOME && cargo apk2 build -p app --target aarch64-linux-android --no-default-features` → `16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`.
+- Build default (`--features llm`) `BUILD_EXIT=0`, `16384 lib/arm64-v8a/libapp.so (OK)`, `Verification successful`.
+- `aapt2 dump permissions`: hanya `android.permission.RECORD_AUDIO` (tanpa INTERNET).
+
+### Uji di HP (Infinix X6731B, sebelum perangkat offline)
+- APK terpasang, aplikasi diluncurkan, `logcat` tanpa `fatal`/`panic`.
+- Form manual: nominal `25000`, kategori `Makan & Minum` (sheet menampilkan 6 kategori pengeluaran asli), dompet `Dompet Utama`, tanggal `19/12/2026`, catatan `Kopi pagi` → tombol "Simpan Transaksi" → toast `Kopi pagi tersimpan`.
+- Saldo Beranda berubah `Rp 0` → **`Rp -25.000`**, arus kas `Pemasukan +Rp 0` / `Pengeluaran -Rp 25.000`, dompet `Rp -25.000`.
+- Sheet "Semua Transaksi" menampilkan baris `Kopi pagi · Makan & Minum · Hari ini`, `-Rp 25.000`, tombol pensil & tempat sampah hadir.
+- **Persistensi teruji**: aplikasi di-`force-stop`, APK di-install ulang (`-r`), aplikasi dibuka lagi → saldo dan baris transaksi tetap `Rp -25.000` / `Kopi pagi`. Kriteria selesai Tahap 4 terpenuhi.
+
+### Belum teruji / tindak lanjut
+- Sesudah perbaikan notifikasi + tata letak terakhir, perangkat sudah tidak lagi terlihat di `adb devices` (wireless debugging mati; `ping 172.16.15.219` timeout), jadi APK hasil build terakhir **belum** sempat di-install ulang. Edit/hapus lewat tombol pensil/tempat sampah serta perbaikan tersebut perlu diuji ulang di HP saat perangkat tersedia.
+- Build rilis + keystore masih Tahap 13.
+- Langkah uji manual di HP (maksimal 5): pasang APK terakhir; buka "Lihat Semua" → ketuk pensil → ubah nominal jadi `30000` → Simpan, cek saldo `Rp -30.000`; buka "Lihat Semua" → ketuk tempat sampah → cek saldo `Rp 0` dan daftar kosong; ketuk tombol header dan pastikan toast hilang dalam ±2 detik; `am force-stop id.caturo.tahap1a` lalu buka lagi dan cek saldo tetap; pastikan sheet kategori berubah saat segmented "Pemasukan" dipilih.
+- Perubahan belum di-commit pada saat catatan ini dibuat.

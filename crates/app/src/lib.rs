@@ -1,17 +1,502 @@
 slint::include_modules!();
 
+mod data {
+    use std::sync::{Arc, Mutex};
+
+    use caturo_core::balance::{cashflow, total_balance, wallet_balance};
+    use caturo_core::money::{format_rupiah, parse_amount};
+    use caturo_core::{CategoryKind, Error, Kind, NewTransaction, Repository, Source};
+    use chrono::{Datelike, Local, NaiveDate};
+    use slint::{ModelRc, SharedString, VecModel};
+
+    use super::{Choice, IconName, MainWindow, TxRow};
+
+    const MONTHS: [&str; 12] = [
+        "Januari",
+        "Februari",
+        "Maret",
+        "April",
+        "Mei",
+        "Juni",
+        "Juli",
+        "Agustus",
+        "September",
+        "Oktober",
+        "November",
+        "Desember",
+    ];
+
+    #[derive(Clone)]
+    pub struct Controller {
+        repo: Arc<Mutex<Repository>>,
+    }
+
+    impl Controller {
+        pub fn new(repo: Repository) -> Self {
+            Self {
+                repo: Arc::new(Mutex::new(repo)),
+            }
+        }
+
+        fn today() -> NaiveDate {
+            Local::now().date_naive()
+        }
+
+        fn when_text(date: NaiveDate, today: NaiveDate) -> String {
+            if date == today {
+                "Hari ini".into()
+            } else if date == today.pred_opt().unwrap_or(today) {
+                "Kemarin".into()
+            } else {
+                format!(
+                    "{} {} {}",
+                    date.day(),
+                    MONTHS[(date.month() - 1) as usize],
+                    date.year()
+                )
+            }
+        }
+
+        fn icon_for(kind: Kind, category: &str) -> IconName {
+            if kind == Kind::Income {
+                return IconName::Chart;
+            }
+            if category.contains("Transportasi") {
+                IconName::Transfer
+            } else if category.contains("Tagihan") {
+                IconName::File
+            } else if category.contains("Lain") {
+                IconName::Sliders
+            } else {
+                IconName::Card
+            }
+        }
+
+        fn rows(repo: &Repository, today: NaiveDate) -> Result<(Vec<TxRow>, Vec<TxRow>), Error> {
+            let mut categories = std::collections::HashMap::new();
+            for category in repo.list_categories(None)? {
+                categories.insert(category.id, category.name);
+            }
+            let mut all = Vec::new();
+            for tx in repo.list_transactions()? {
+                let category = tx
+                    .category_id
+                    .and_then(|id| categories.get(&id))
+                    .cloned()
+                    .unwrap_or_default();
+                let name = if tx.note.trim().is_empty() {
+                    if category.is_empty() {
+                        "Transaksi".to_string()
+                    } else {
+                        category.clone()
+                    }
+                } else {
+                    tx.note.trim().to_string()
+                };
+                let detail = if category.is_empty() {
+                    Self::when_text(tx.occurred_on, today)
+                } else {
+                    format!("{} · {}", category, Self::when_text(tx.occurred_on, today))
+                };
+                let income = tx.kind == Kind::Income;
+                let sign = if income {
+                    "+"
+                } else if tx.kind == Kind::Expense {
+                    "-"
+                } else {
+                    ""
+                };
+                all.push(TxRow {
+                    id: tx.id as i32,
+                    name: SharedString::from(name),
+                    detail: SharedString::from(detail),
+                    amount: SharedString::from(format!(
+                        "{}{}",
+                        sign,
+                        format_rupiah(tx.amount.abs())
+                    )),
+                    income,
+                    icon: Self::icon_for(tx.kind, &category),
+                });
+            }
+            all.reverse();
+            let recent = all.iter().take(4).cloned().collect();
+            Ok((recent, all))
+        }
+
+        fn choices(repo: &Repository) -> Result<(Vec<Choice>, Vec<Choice>), Error> {
+            let categories = repo
+                .list_categories(None)?
+                .into_iter()
+                .map(|category| Choice {
+                    id: category.id as i32,
+                    name: SharedString::from(category.name),
+                    detail: SharedString::from(if category.kind == CategoryKind::Income {
+                        "Pemasukan"
+                    } else {
+                        "Pengeluaran"
+                    }),
+                })
+                .collect();
+            let wallets = repo
+                .list_wallets()?
+                .into_iter()
+                .filter(|wallet| !wallet.archived)
+                .map(|wallet| Choice {
+                    id: wallet.id as i32,
+                    name: SharedString::from(wallet.name),
+                    detail: SharedString::from(format_rupiah(
+                        wallet_balance(repo, wallet.id).unwrap_or(0),
+                    )),
+                })
+                .collect();
+            Ok((categories, wallets))
+        }
+
+        pub fn refresh(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let today = Self::today();
+            let (recent, all) = Self::rows(&repo, today).unwrap_or_default();
+            let (categories, wallets) = Self::choices(&repo).unwrap_or_default();
+            let balance = total_balance(&repo).unwrap_or(0);
+            let flow = cashflow(
+                &repo,
+                Some(NaiveDate::from_ymd_opt(today.year(), today.month(), 1).unwrap_or(today)),
+                Some(today),
+            )
+            .unwrap_or_default();
+            let default_wallet = repo.list_wallets().ok().and_then(|list| {
+                list.iter()
+                    .find(|wallet| wallet.is_default && !wallet.archived)
+                    .cloned()
+                    .or_else(|| list.into_iter().find(|wallet| !wallet.archived))
+            });
+            let (wallet_name, wallet_amount) = match &default_wallet {
+                Some(wallet) => (
+                    wallet.name.clone(),
+                    wallet_balance(&repo, wallet.id).unwrap_or(0),
+                ),
+                None => ("Tanpa dompet".to_string(), 0),
+            };
+
+            window.set_balance_text(format_rupiah(balance).into());
+            window.set_balance_subtitle(
+                format!(
+                    "Seluruh dompet • {} {}",
+                    MONTHS[(today.month() - 1) as usize],
+                    today.year()
+                )
+                .into(),
+            );
+            window.set_income_text(format!("+{}", format_rupiah(flow.income)).into());
+            window.set_expense_text(format!("-{}", format_rupiah(flow.expense)).into());
+            window.set_wallet_name(wallet_name.into());
+            window.set_wallet_balance(format_rupiah(wallet_amount).into());
+            window.set_has_transactions(!all.is_empty());
+            window.set_recent_transactions(ModelRc::new(VecModel::from(recent)));
+            window.set_all_transactions(ModelRc::new(VecModel::from(all)));
+            window.set_categories(ModelRc::new(VecModel::from(categories)));
+            window.set_wallets(ModelRc::new(VecModel::from(wallets)));
+        }
+
+        pub fn load_categories(&self, window: &MainWindow, income: bool) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let kind = if income {
+                CategoryKind::Income
+            } else {
+                CategoryKind::Expense
+            };
+            let mut choices = Vec::new();
+            if let Ok(list) = repo.list_categories(Some(kind)) {
+                for category in list {
+                    choices.push(Choice {
+                        id: category.id as i32,
+                        name: SharedString::from(category.name),
+                        detail: SharedString::new(),
+                    });
+                }
+            }
+            drop(repo);
+            window.set_categories(ModelRc::new(VecModel::from(choices)));
+            window.set_form_category_id(-1);
+            window.set_form_category_label("Pilih kategori".into());
+        }
+
+        fn load_wallets(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut choices = Vec::new();
+            if let Ok(list) = repo.list_wallets() {
+                for wallet in list.into_iter().filter(|wallet| !wallet.archived) {
+                    choices.push(Choice {
+                        id: wallet.id as i32,
+                        name: SharedString::from(wallet.name),
+                        detail: SharedString::from("Utama"),
+                    });
+                }
+            }
+            let selected = choices.first().cloned();
+            drop(repo);
+            if let Some(wallet) = selected {
+                window.set_form_wallet_id(wallet.id);
+                window.set_form_wallet_label(wallet.name);
+                window.set_form_wallet_detail("Utama".into());
+            } else {
+                window.set_form_wallet_id(-1);
+                window.set_form_wallet_label("Tanpa dompet".into());
+                window.set_form_wallet_detail("Tanpa dompet".into());
+            }
+            window.set_wallets(ModelRc::new(VecModel::from(choices)));
+        }
+
+        pub fn set_today(window: &MainWindow) {
+            let today = Self::today();
+            window.set_form_day(format!("{:02}", today.day()).into());
+            window.set_form_month(format!("{:02}", today.month()).into());
+            window.set_form_year(today.year().to_string().into());
+        }
+
+        pub fn open_form(&self, window: &MainWindow) {
+            window.set_form_editing(false);
+            window.set_form_edit_id(0);
+            window.set_form_is_income(false);
+            window.set_form_amount("0".into());
+            window.set_form_note("".into());
+            Self::set_today(window);
+            self.load_categories(window, false);
+            self.load_wallets(window);
+            window.set_form_open(true);
+        }
+
+        pub fn edit(&self, window: &MainWindow, id: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let Ok(Some(tx)) = repo.get_transaction(id as i64) else {
+                return;
+            };
+            let income = tx.kind == Kind::Income;
+            let category_name = tx
+                .category_id
+                .and_then(|category_id| {
+                    repo.list_categories(None)
+                        .ok()?
+                        .into_iter()
+                        .find(|category| category.id == category_id)
+                        .map(|category| category.name)
+                })
+                .unwrap_or_default();
+            let wallet_name = tx
+                .wallet_id
+                .and_then(|wallet_id| {
+                    repo.list_wallets()
+                        .ok()?
+                        .into_iter()
+                        .find(|wallet| wallet.id == wallet_id)
+                        .map(|wallet| wallet.name)
+                })
+                .unwrap_or_else(|| "Tanpa dompet".to_string());
+            let wallet_id = tx.wallet_id.unwrap_or(-1);
+            let category_id = tx.category_id.unwrap_or(-1);
+            drop(repo);
+
+            window.set_form_editing(true);
+            window.set_form_edit_id(id);
+            window.set_form_is_income(income);
+            window.set_form_amount(tx.amount.to_string().into());
+            window.set_form_note(tx.note.clone().into());
+            window.set_form_day(format!("{:02}", tx.occurred_on.day()).into());
+            window.set_form_month(format!("{:02}", tx.occurred_on.month()).into());
+            window.set_form_year(tx.occurred_on.year().to_string().into());
+            self.load_categories(window, income);
+            self.load_wallets(window);
+            window.set_form_wallet_id(wallet_id as i32);
+            window.set_form_wallet_label(wallet_name.into());
+            window.set_form_wallet_detail(
+                if wallet_id < 0 {
+                    "Tanpa dompet"
+                } else {
+                    "Utama"
+                }
+                .into(),
+            );
+            window.set_form_category_id(category_id as i32);
+            window.set_form_category_label(
+                if category_name.is_empty() {
+                    "Pilih kategori"
+                } else {
+                    &category_name
+                }
+                .into(),
+            );
+            window.set_form_open(true);
+        }
+
+        pub fn save(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let amount = match parse_amount(&window.get_form_amount()) {
+                Some(value) if value > 0 => value,
+                _ => {
+                    notice(window, "Nominal transaksi belum diisi");
+                    return;
+                }
+            };
+            let day = window.get_form_day().parse::<u32>().ok();
+            let month = window.get_form_month().parse::<u32>().ok();
+            let year = window.get_form_year().parse::<i32>().ok();
+            let occurred_on = day
+                .zip(month)
+                .zip(year)
+                .and_then(|((day, month), year)| NaiveDate::from_ymd_opt(year, month, day));
+            let Some(occurred_on) = occurred_on else {
+                notice(window, "Tanggal tidak valid");
+                return;
+            };
+            if window.get_form_category_id() < 0 {
+                notice(window, "Pilih kategori terlebih dahulu");
+                return;
+            }
+            let kind = if window.get_form_is_income() {
+                Kind::Income
+            } else {
+                Kind::Expense
+            };
+            let wallet_id = if window.get_form_wallet_id() < 0 {
+                None
+            } else {
+                Some(window.get_form_wallet_id() as i64)
+            };
+            let note = window.get_form_note().to_string();
+            let label = if note.trim().is_empty() {
+                window.get_form_category_label().to_string()
+            } else {
+                note.trim().to_string()
+            };
+            let new_transaction = NewTransaction {
+                wallet_id,
+                category_id: Some(window.get_form_category_id() as i64),
+                kind,
+                amount,
+                to_wallet_id: None,
+                note,
+                occurred_on,
+                source: Source::Manual,
+                recurring_id: None,
+            };
+            let result = {
+                let Ok(repo) = self.repo.lock() else {
+                    notice(window, "Gagal membuka data");
+                    return;
+                };
+                if window.get_form_editing() && window.get_form_edit_id() > 0 {
+                    repo.update_transaction(window.get_form_edit_id() as i64, &new_transaction)
+                } else {
+                    repo.insert_transaction(&new_transaction).map(|_| ())
+                }
+            };
+            match result {
+                Ok(()) => {
+                    window.set_form_open(false);
+                    self.refresh(window);
+                    notice(
+                        window,
+                        &format!(
+                            "{} {}",
+                            label,
+                            if window.get_form_editing() {
+                                "diperbarui"
+                            } else {
+                                "tersimpan"
+                            }
+                        ),
+                    );
+                }
+                Err(error) => notice(window, &format!("Gagal menyimpan: {error}")),
+            }
+        }
+
+        pub fn delete(&self, window: &MainWindow, id: i32, notice: impl Fn(&MainWindow, &str)) {
+            let result = {
+                let Ok(repo) = self.repo.lock() else {
+                    notice(window, "Gagal membuka data");
+                    return;
+                };
+                repo.delete_transaction(id as i64)
+            };
+            match result {
+                Ok(()) => {
+                    if window.get_form_edit_id() == id {
+                        window.set_form_open(false);
+                    }
+                    self.refresh(window);
+                    notice(window, "Transaksi dihapus");
+                }
+                Err(error) => notice(window, &format!("Gagal menghapus: {error}")),
+            }
+        }
+
+        pub fn select_wallet(&self, window: &MainWindow, id: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let wallet = repo
+                .list_wallets()
+                .ok()
+                .and_then(|list| list.into_iter().find(|wallet| wallet.id as i32 == id));
+            drop(repo);
+            match wallet {
+                Some(wallet) => {
+                    window.set_form_wallet_id(wallet.id as i32);
+                    window.set_form_wallet_label(wallet.name.into());
+                    window.set_form_wallet_detail("Utama".into());
+                }
+                None => {
+                    window.set_form_wallet_id(-1);
+                    window.set_form_wallet_label("Tanpa dompet".into());
+                    window.set_form_wallet_detail("Tanpa dompet".into());
+                }
+            }
+        }
+
+        pub fn select_category(&self, window: &MainWindow, id: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let category = repo
+                .list_categories(None)
+                .ok()
+                .and_then(|list| list.into_iter().find(|category| category.id as i32 == id));
+            drop(repo);
+            if let Some(category) = category {
+                window.set_form_category_id(category.id as i32);
+                window.set_form_category_label(category.name.into());
+            }
+        }
+    }
+
+    pub fn show_notice(window: &MainWindow, message: &str) {
+        window.invoke_show_notice(SharedString::from(message));
+    }
+}
+
 #[cfg(target_os = "android")]
 mod android_ui {
     use super::*;
+    use crate::data::{Controller, show_notice};
+    use caturo_core::Repository;
 
-    fn device_date(app: &slint::android::AndroidApp) -> Option<String> {
+    fn java_static_string(app: &slint::android::AndroidApp, method: &str) -> Option<String> {
         let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
         let mut env = vm.attach_current_thread().ok()?;
         let raw = app.activity_as_ptr() as jni::sys::jobject;
         let activity = unsafe { jni::objects::JObject::from_raw(raw) };
         let result = (|| {
             let class = env.get_object_class(&activity)?;
-            let value = env.call_static_method(class, "dateText", "()Ljava/lang/String;", &[])?;
+            let value = env.call_static_method(class, method, "()Ljava/lang/String;", &[])?;
             let object = value.l()?;
             let text = unsafe { jni::objects::JString::from_raw(object.as_raw()) };
             let value = env.get_string(&text)?;
@@ -19,6 +504,14 @@ mod android_ui {
         })();
         std::mem::forget(activity);
         result.ok()
+    }
+
+    fn device_date(app: &slint::android::AndroidApp) -> Option<String> {
+        java_static_string(app, "dateText")
+    }
+
+    fn files_dir(app: &slint::android::AndroidApp) -> Option<String> {
+        java_static_string(app, "filesDir")
     }
 
     fn finish_activity(app: slint::android::AndroidApp) {
@@ -79,11 +572,145 @@ mod android_ui {
     }
 
     pub fn run(app: slint::android::AndroidApp) {
+        let database = files_dir(&app)
+            .map(|dir| format!("{dir}/caturo.sqlite3"))
+            .unwrap_or_else(|| "caturo.sqlite3".to_string());
+        let repo = Repository::open(&database).expect("cannot open caturo database");
+        let controller = Controller::new(repo);
+
         let window = MainWindow::new().unwrap();
         window.set_date_text(device_date(&app).unwrap_or_default().into());
 
         let exit_app = app.clone();
         window.on_exit_app(move || finish_activity(exit_app.clone()));
+
+        controller.refresh(&window);
+
+        let notice = |window: &MainWindow, message: &str| show_notice(window, message);
+
+        window.on_request_refresh({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.refresh(&window);
+                }
+            }
+        });
+        window.on_toggle_balance({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    let hidden = window.get_balance_hidden();
+                    window.set_balance_hidden(!hidden);
+                }
+            }
+        });
+        window.on_open_form({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_form(&window);
+                }
+            }
+        });
+        window.on_close_form({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_form_open(false);
+                }
+            }
+        });
+        window.on_form_kind_changed({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |income| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.load_categories(&window, income);
+                }
+            }
+        });
+        window.on_pick_category({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_category_sheet_open(true);
+                }
+            }
+        });
+        window.on_select_category({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.select_category(&window, id);
+                }
+            }
+        });
+        window.on_pick_wallet({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_wallet_sheet_open(true);
+                }
+            }
+        });
+        window.on_select_wallet({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.select_wallet(&window, id);
+                }
+            }
+        });
+        window.on_set_today({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    Controller::set_today(&window);
+                }
+            }
+        });
+        window.on_save_transaction({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.save(&window, &notice);
+                }
+            }
+        });
+        window.on_delete_transaction({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.delete(&window, id, &notice);
+                }
+            }
+        });
+        window.on_edit_transaction({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.edit(&window, id);
+                }
+            }
+        });
+        window.on_open_all({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.refresh(&window);
+                    window.set_all_sheet_open(true);
+                }
+            }
+        });
 
         window.run().unwrap();
     }

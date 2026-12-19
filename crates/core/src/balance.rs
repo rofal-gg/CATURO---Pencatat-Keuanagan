@@ -3,7 +3,7 @@ use rusqlite::params;
 
 use crate::{Repository, Result};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cashflow {
     pub income: i64,
     pub expense: i64,
@@ -161,14 +161,28 @@ mod tests {
         let date = NaiveDate::from_ymd_opt(2026, 1, 2).unwrap();
         add(&repo, Some(main), None, Kind::Income, 50_000, date);
         add(&repo, Some(main), None, Kind::Expense, 30_000, date);
-        add(&repo, Some(main), Some(second), Kind::Transfer, 20_000, date);
+        add(
+            &repo,
+            Some(main),
+            Some(second),
+            Kind::Transfer,
+            20_000,
+            date,
+        );
 
         assert_eq!(wallet_balance(&repo, main).unwrap(), 100_000);
         assert_eq!(wallet_balance(&repo, second).unwrap(), 20_000);
         assert_eq!(total_balance(&repo).unwrap(), 120_000);
 
         let flow = cashflow(&repo, None, None).unwrap();
-        assert_eq!(flow, Cashflow { income: 50_000, expense: 30_000, net: 20_000 });
+        assert_eq!(
+            flow,
+            Cashflow {
+                income: 50_000,
+                expense: 30_000,
+                net: 20_000
+            }
+        );
     }
 
     #[test]

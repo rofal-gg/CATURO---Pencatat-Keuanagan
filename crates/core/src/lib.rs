@@ -1,3 +1,4 @@
+pub mod balance;
 pub mod budget;
 pub mod csv;
 pub mod error;
@@ -8,6 +9,7 @@ pub mod recurring;
 pub mod repository;
 pub mod utterance;
 
+pub use balance::{Cashflow, cashflow, total_balance, wallet_balance};
 pub use error::{Error, Result};
 pub use migrations::{SCHEMA_VERSION, migrate, seed_categories, seed_wallet};
 pub use models::*;

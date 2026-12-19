@@ -132,21 +132,7 @@ impl Repository {
     }
 
     pub fn insert_transaction(&self, transaction: &NewTransaction) -> Result<i64> {
-        match transaction.kind {
-            Kind::Adjustment => {
-                if transaction.amount == 0 {
-                    return Err(Error::InvalidAmount);
-                }
-            }
-            _ => {
-                if transaction.amount <= 0 {
-                    return Err(Error::InvalidAmount);
-                }
-            }
-        }
-        if transaction.kind == Kind::Transfer && transaction.to_wallet_id.is_none() {
-            return Err(Error::InvalidTransaction("to_wallet_id"));
-        }
+        validate_transaction(transaction)?;
         self.conn.execute(
             "INSERT INTO transactions
              (wallet_id, category_id, kind, amount, to_wallet_id, note,
@@ -166,6 +152,32 @@ impl Repository {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn update_transaction(&self, id: i64, transaction: &NewTransaction) -> Result<()> {
+        validate_transaction(transaction)?;
+        let changed = self.conn.execute(
+            "UPDATE transactions SET wallet_id = ?2, category_id = ?3, kind = ?4,
+                    amount = ?5, to_wallet_id = ?6, note = ?7, occurred_on = ?8,
+                    source = ?9, recurring_id = ?10
+             WHERE id = ?1",
+            params![
+                id,
+                transaction.wallet_id,
+                transaction.category_id,
+                transaction.kind.as_str(),
+                transaction.amount,
+                transaction.to_wallet_id,
+                transaction.note,
+                transaction.occurred_on.format("%Y-%m-%d").to_string(),
+                transaction.source.as_str(),
+                transaction.recurring_id,
+            ],
+        )?;
+        if changed == 0 {
+            return Err(Error::InvalidTransaction("id"));
+        }
+        Ok(())
     }
 
     pub fn get_transaction(&self, id: i64) -> Result<Option<Transaction>> {
@@ -421,6 +433,25 @@ impl Repository {
     }
 }
 
+fn validate_transaction(transaction: &NewTransaction) -> Result<()> {
+    match transaction.kind {
+        Kind::Adjustment => {
+            if transaction.amount == 0 {
+                return Err(Error::InvalidAmount);
+            }
+        }
+        _ => {
+            if transaction.amount <= 0 {
+                return Err(Error::InvalidAmount);
+            }
+        }
+    }
+    if transaction.kind == Kind::Transfer && transaction.to_wallet_id.is_none() {
+        return Err(Error::InvalidTransaction("to_wallet_id"));
+    }
+    Ok(())
+}
+
 fn map_rows<T>(
     stmt: &mut Statement<'_>,
     params: impl rusqlite::Params,
@@ -528,6 +559,75 @@ mod tests {
         assert!(matches!(
             repo.insert_transaction(&transfer),
             Err(Error::InvalidTransaction("to_wallet_id"))
+        ));
+    }
+
+    #[test]
+    fn updating_transaction_changes_stored_values() {
+        let repo = repo();
+        let id = repo
+            .insert_transaction(&NewTransaction {
+                wallet_id: None,
+                category_id: None,
+                kind: Kind::Expense,
+                amount: 25_000,
+                to_wallet_id: None,
+                note: "Kopi".into(),
+                occurred_on: NaiveDate::from_ymd_opt(2026, 1, 2).unwrap(),
+                source: Source::Manual,
+                recurring_id: None,
+            })
+            .unwrap();
+
+        repo.update_transaction(
+            id,
+            &NewTransaction {
+                wallet_id: None,
+                category_id: None,
+                kind: Kind::Expense,
+                amount: 30_000,
+                to_wallet_id: None,
+                note: "Kopi susu".into(),
+                occurred_on: NaiveDate::from_ymd_opt(2026, 1, 3).unwrap(),
+                source: Source::Manual,
+                recurring_id: None,
+            },
+        )
+        .unwrap();
+
+        let stored = repo.get_transaction(id).unwrap().unwrap();
+        assert_eq!(stored.amount, 30_000);
+        assert_eq!(stored.note, "Kopi susu");
+        assert_eq!(
+            stored.occurred_on,
+            NaiveDate::from_ymd_opt(2026, 1, 3).unwrap()
+        );
+        assert_eq!(repo.list_transactions().unwrap().len(), 1);
+
+        let base = NewTransaction {
+            wallet_id: None,
+            category_id: None,
+            kind: Kind::Expense,
+            amount: 1_000,
+            to_wallet_id: None,
+            note: String::new(),
+            occurred_on: NaiveDate::from_ymd_opt(2026, 1, 3).unwrap(),
+            source: Source::Manual,
+            recurring_id: None,
+        };
+        assert!(matches!(
+            repo.update_transaction(
+                id,
+                &NewTransaction {
+                    amount: 0,
+                    ..base.clone()
+                }
+            ),
+            Err(Error::InvalidAmount)
+        ));
+        assert!(matches!(
+            repo.update_transaction(id + 99, &base),
+            Err(Error::InvalidTransaction("id"))
         ));
     }
 

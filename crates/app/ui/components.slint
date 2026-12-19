@@ -1,7 +1,28 @@
 import { Theme } from "theme.slint";
 
-export enum IconName { home, sparkles, mic, chart, flame, sync, card, bell, settings }
+export enum IconName {
+    home, sparkles, mic, chart, flame, sync, card, bell, settings,
+    wallet, plus, chevron, back, receipt, transfer, repeat, file,
+    eye, eye_off, check, trash, pencil, close, star, sliders,
+}
+
 export enum ChipTone { teal, orange, blue, neutral }
+export enum ButtonTone { primary, secondary, ghost }
+
+export struct TxRow {
+    id: int,
+    name: string,
+    detail: string,
+    amount: string,
+    income: bool,
+    icon: IconName,
+}
+
+export struct Choice {
+    id: int,
+    name: string,
+    detail: string,
+}
 
 export component Icon inherits Image {
     in property <IconName> name: IconName.home;
@@ -11,7 +32,8 @@ export component Icon inherits Image {
     width: root.size;
     height: root.size;
     colorize: root.tint;
-    source: root.name == IconName.home ? @image-url("icons/home.svg") :
+    source:
+        root.name == IconName.home ? @image-url("icons/home.svg") :
         root.name == IconName.sparkles ? @image-url("icons/sparkles.svg") :
         root.name == IconName.mic ? @image-url("icons/mic.svg") :
         root.name == IconName.chart ? @image-url("icons/chart.svg") :
@@ -19,7 +41,23 @@ export component Icon inherits Image {
         root.name == IconName.sync ? @image-url("icons/sync.svg") :
         root.name == IconName.card ? @image-url("icons/card.svg") :
         root.name == IconName.bell ? @image-url("icons/bell.svg") :
-        @image-url("icons/settings.svg");
+        root.name == IconName.settings ? @image-url("icons/settings.svg") :
+        root.name == IconName.wallet ? @image-url("icons/wallet.svg") :
+        root.name == IconName.plus ? @image-url("icons/plus.svg") :
+        root.name == IconName.chevron ? @image-url("icons/chevron.svg") :
+        root.name == IconName.back ? @image-url("icons/back.svg") :
+        root.name == IconName.receipt ? @image-url("icons/receipt.svg") :
+        root.name == IconName.transfer ? @image-url("icons/transfer.svg") :
+        root.name == IconName.repeat ? @image-url("icons/repeat.svg") :
+        root.name == IconName.file ? @image-url("icons/file.svg") :
+        root.name == IconName.eye ? @image-url("icons/eye.svg") :
+        root.name == IconName.eye_off ? @image-url("icons/eye-off.svg") :
+        root.name == IconName.check ? @image-url("icons/check.svg") :
+        root.name == IconName.trash ? @image-url("icons/trash.svg") :
+        root.name == IconName.pencil ? @image-url("icons/pencil.svg") :
+        root.name == IconName.close ? @image-url("icons/close.svg") :
+        root.name == IconName.star ? @image-url("icons/star.svg") :
+        @image-url("icons/sliders.svg");
 }
 
 export component Card inherits Rectangle {
@@ -58,6 +96,232 @@ export component Chip inherits Rectangle {
             horizontal-alignment: center;
             vertical-alignment: center;
         }
+    }
+}
+
+export component Button inherits Rectangle {
+    in property <string> text;
+    in property <ButtonTone> tone: ButtonTone.primary;
+    in property <float> scale: 1;
+    in property <bool> danger: false;
+    callback clicked();
+
+    height: 48px * root.scale;
+    border-radius: Theme.control-radius * root.scale;
+    border-width: root.tone == ButtonTone.ghost ? 1px : 0;
+    border-color: Theme.line;
+    background: root.tone == ButtonTone.primary ? Theme.primary-fill :
+        root.tone == ButtonTone.secondary ? Theme.blue-soft : Theme.card;
+
+    Text {
+        text: root.text;
+        font-size: 15px * root.scale;
+        font-weight: 700;
+        color: root.tone == ButtonTone.primary ? Theme.card :
+            root.danger ? Theme.orange-ink :
+            root.tone == ButtonTone.secondary ? Theme.blue-ink : Theme.text;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+export component SectionHeading inherits Rectangle {
+    in property <string> title;
+    in property <string> action: "";
+    in property <float> scale: 1;
+    callback action-clicked();
+
+    height: 44px * root.scale;
+    HorizontalLayout {
+        spacing: 16px * root.scale;
+        Text {
+            text: root.title;
+            font-size: 18px * root.scale;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.action != "" : Text {
+            text: root.action;
+            font-size: 13px * root.scale;
+            font-weight: 600;
+            color: Theme.primary-dark;
+            vertical-alignment: center;
+            TouchArea {
+                clicked => { root.action-clicked(); }
+            }
+        }
+    }
+}
+
+export component TxRowView inherits Rectangle {
+    in property <TxRow> entry;
+    in property <float> scale: 1;
+    in property <bool> actions: false;
+    callback edit(int);
+    callback delete(int);
+
+    height: 65px * root.scale;
+
+    Rectangle {
+        y: parent.height - 1px;
+        width: 100%;
+        height: 1px;
+        background: Theme.line;
+    }
+
+    HorizontalLayout {
+        spacing: 10px * root.scale;
+        Rectangle {
+            width: 40px * root.scale;
+            height: 40px * root.scale;
+            border-radius: 13px * root.scale;
+            background: root.entry.income ? Theme.primary-soft : Theme.orange-soft;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.entry.icon;
+                size: 21px * root.scale;
+                tint: root.entry.income ? Theme.primary-fill : Theme.orange-ink;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.entry.name;
+                font-size: 14px * root.scale;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.entry.detail;
+                font-size: 11px * root.scale;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.entry.amount;
+                font-size: 14px * root.scale;
+                font-weight: 600;
+                color: root.entry.income ? Theme.primary-dark : Theme.orange-ink;
+                horizontal-alignment: right;
+            }
+        }
+        if root.actions : HorizontalLayout {
+            spacing: 2px * root.scale;
+            Rectangle {
+                width: 34px * root.scale;
+                height: 34px * root.scale;
+                border-radius: 10px * root.scale;
+                background: Theme.primary-soft;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: IconName.pencil;
+                    size: 17px * root.scale;
+                    tint: Theme.primary-dark;
+                }
+                TouchArea {
+                    clicked => { root.edit(root.entry.id); }
+                }
+            }
+            Rectangle {
+                width: 34px * root.scale;
+                height: 34px * root.scale;
+                border-radius: 10px * root.scale;
+                background: Theme.orange-soft;
+                Icon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    name: IconName.trash;
+                    size: 17px * root.scale;
+                    tint: Theme.orange-ink;
+                }
+                TouchArea {
+                    clicked => { root.delete(root.entry.id); }
+                }
+            }
+        }
+    }
+    if !root.actions : TouchArea {
+        clicked => { root.edit(root.entry.id); }
+    }
+}
+
+export component ChoiceRow inherits Rectangle {
+    in property <IconName> name: IconName.wallet;
+    in property <string> title;
+    in property <string> detail: "";
+    in property <string> trailing: "";
+    in property <float> scale: 1;
+    callback clicked();
+
+    height: 64px * root.scale;
+    border-radius: Theme.control-radius * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    HorizontalLayout {
+        spacing: 12px * root.scale;
+        padding-left: 12px * root.scale;
+        padding-right: 12px * root.scale;
+        Rectangle {
+            width: 40px * root.scale;
+            height: 40px * root.scale;
+            border-radius: 12px * root.scale;
+            background: Theme.primary-soft;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.name;
+                size: 22px * root.scale;
+                tint: Theme.primary-dark;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.title;
+                font-size: 15px * root.scale;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if root.detail != "" : Text {
+                text: root.detail;
+                font-size: 13px * root.scale;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        if root.trailing != "" : Chip {
+            scale: root.scale;
+            text: root.trailing;
+            tone: ChipTone.teal;
+        }
+        if root.trailing == "" : Icon {
+            name: IconName.chevron;
+            size: 18px * root.scale;
+            tint: Theme.icon-muted;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
     }
 }
 
@@ -107,7 +371,7 @@ export component NavItem inherits Rectangle {
 
     height: Theme.nav-item-height * root.scale;
     border-radius: Theme.control-radius * root.scale;
-    background: root.active ? Theme.primary-soft : transparent;
+    background: root.active ? Theme.primary-soft : Colors.transparent;
 
     VerticalLayout {
         spacing: 4px * root.scale;

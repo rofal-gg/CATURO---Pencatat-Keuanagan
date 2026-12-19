@@ -281,6 +281,8 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "ai",
+ "chrono",
+ "core",
  "jni 0.21.1",
  "slint",
  "slint-build",

@@ -20,6 +20,10 @@ public class MainActivity extends NativeActivity {
         return new SimpleDateFormat("EEEE, d MMMM yyyy", new Locale("id")).format(new Date());
     }
 
+    public static String filesDir() {
+        return instance != null ? instance.getFilesDir().getAbsolutePath() : "";
+    }
+
     public native void onModelSelected(String path);
 
     public native void onImageSelected(String path, String filesDir);
