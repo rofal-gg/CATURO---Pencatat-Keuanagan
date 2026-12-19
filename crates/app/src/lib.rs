@@ -261,9 +261,68 @@ mod data {
             window.set_form_year(today.year().to_string().into());
         }
 
+        fn form_year_month(window: &MainWindow) -> (i32, u32) {
+            let today = Self::today();
+            let year = window
+                .get_form_year()
+                .parse::<i32>()
+                .unwrap_or_else(|_| today.year());
+            let month = window
+                .get_form_month()
+                .parse::<u32>()
+                .unwrap_or_else(|_| today.month());
+            (year, month)
+        }
+
+        fn render_calendar(&self, window: &MainWindow, year: i32, month: u32) {
+            let today = Self::today();
+            let in_current_month = year == today.year() && month == today.month();
+            window.set_calendar_year(year);
+            window.set_calendar_month(month as i32);
+            window.set_calendar_title(month_label(year, month).into());
+            window.set_calendar_selected_day(if in_current_month {
+                window.get_form_day().parse::<i32>().unwrap_or(0)
+            } else {
+                0
+            });
+            window.set_calendar_today_day(if in_current_month {
+                today.day() as i32
+            } else {
+                0
+            });
+            window.set_calendar_cells(ModelRc::new(VecModel::from(calendar_cells(
+                year, month,
+            ))));
+        }
+
+        pub fn open_date_picker(&self, window: &MainWindow) {
+            let (year, month) = Self::form_year_month(window);
+            self.render_calendar(window, year, month);
+            window.set_date_sheet_open(true);
+        }
+
+        pub fn shift_calendar(&self, window: &MainWindow, delta: i32) {
+            let total = window.get_calendar_year() * 12 + (window.get_calendar_month() - 1) + delta;
+            self.render_calendar(
+                window,
+                total.div_euclid(12),
+                total.rem_euclid(12) as u32 + 1,
+            );
+        }
+
+        pub fn pick_calendar_day(&self, window: &MainWindow, day: i32) {
+            let year = window.get_calendar_year();
+            let month = window.get_calendar_month();
+            window.set_form_day(format!("{:02}", day).into());
+            window.set_form_month(format!("{:02}", month).into());
+            window.set_form_year(year.to_string().into());
+            window.set_date_sheet_open(false);
+        }
+
         pub fn open_form(&self, window: &MainWindow) {
             window.set_form_editing(false);
             window.set_form_edit_id(0);
+            window.set_today_pressed(false);
             window.set_form_is_income(false);
             window.set_form_amount("0".into());
             window.set_form_note("".into());
@@ -307,6 +366,7 @@ mod data {
 
             window.set_form_editing(true);
             window.set_form_edit_id(id);
+            window.set_today_pressed(false);
             window.set_form_is_income(income);
             window.set_form_amount(tx.amount.to_string().into());
             window.set_form_note(tx.note.clone().into());
@@ -478,6 +538,35 @@ mod data {
         }
     }
 
+    pub fn month_length(year: i32, month: u32) -> u32 {
+        let Some(first) = NaiveDate::from_ymd_opt(year, month, 1) else {
+            return 30;
+        };
+        let next = first + chrono::Duration::days(32);
+        NaiveDate::from_ymd_opt(next.year(), next.month(), 1)
+            .unwrap_or(first)
+            .signed_duration_since(first)
+            .num_days() as u32
+    }
+
+    pub fn calendar_cells(year: i32, month: u32) -> Vec<i32> {
+        let Some(first) = NaiveDate::from_ymd_opt(year, month, 1) else {
+            return vec![0; 42];
+        };
+        let mut cells = vec![0; first.weekday().num_days_from_monday() as usize];
+        for day in 1..=month_length(year, month) {
+            cells.push(day as i32);
+        }
+        while cells.len() % 7 != 0 {
+            cells.push(0);
+        }
+        cells
+    }
+
+    pub fn month_label(year: i32, month: u32) -> String {
+        format!("{} {}", MONTHS[(month - 1) as usize], year)
+    }
+
     pub fn format_amount_input(value: &str) -> String {
         let digits: String = value.chars().filter(|ch| ch.is_ascii_digit()).collect();
         let digits = digits.trim_start_matches('0');
@@ -507,6 +596,22 @@ mod data {
             assert_eq!(format_amount_input("abc12!x"), "12");
             assert_eq!(format_amount_input(""), "0");
             assert_eq!(format_amount_input("000"), "0");
+        }
+
+        #[test]
+        fn calendar_cells_align_to_week_rows() {
+            let cells = calendar_cells(2026, 12);
+            assert_eq!(cells.len() % 7, 0);
+            assert_eq!(cells.iter().position(|&day| day == 1), Some(1));
+            assert_eq!(cells.iter().filter(|&&day| day > 0).count(), 31);
+            assert_eq!(month_length(2026, 12), 31);
+        }
+
+        #[test]
+        fn calendar_cells_cover_short_february() {
+            let cells = calendar_cells(2026, 2);
+            assert_eq!(cells.iter().filter(|&&day| day > 0).count(), 28);
+            assert_eq!(month_label(2026, 12), "Desember 2026");
         }
     }
 }
@@ -700,6 +805,33 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     Controller::set_today(&window);
+                }
+            }
+        });
+        window.on_pick_date({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_date_picker(&window);
+                }
+            }
+        });
+        window.on_calendar_shift({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |delta| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.shift_calendar(&window, delta);
+                }
+            }
+        });
+        window.on_calendar_pick({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |day| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.pick_calendar_day(&window, day);
                 }
             }
         });
