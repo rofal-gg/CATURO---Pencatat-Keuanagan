@@ -84,8 +84,8 @@ pub fn compound(input: CompoundInput) -> CompoundResult {
         capital
     } else {
         let growth = (1.0 + monthly_rate).powi(months);
-        let interest = f64::from(input.initial) * growth
-            + f64::from(input.monthly) * ((growth - 1.0) / monthly_rate);
+        let interest = to_f64(input.initial) * growth
+            + to_f64(input.monthly) * ((growth - 1.0) / monthly_rate);
         round_i64(interest).max(capital)
     };
     CompoundResult {
@@ -153,7 +153,7 @@ pub struct SmokingResult {
 }
 
 pub fn smoking(input: SmokingInput) -> SmokingResult {
-    let daily = round_i64(input.packs_per_day * f64::from(input.pack_price));
+    let daily = round_i64(input.packs_per_day * to_f64(input.pack_price));
     let annual = daily.saturating_mul(365);
     SmokingResult {
         daily,
@@ -161,6 +161,11 @@ pub fn smoking(input: SmokingInput) -> SmokingResult {
         ten_years: annual.saturating_mul(10),
         days_lost: round_i64(input.packs_per_day * 0.14 * 365.0 * 10.0),
     }
+}
+
+#[allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
+fn to_f64(value: i64) -> f64 {
+    value as f64
 }
 
 fn clamp_float(value: f64, (min, max): (f64, f64)) -> f64 {
