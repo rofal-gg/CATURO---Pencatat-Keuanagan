@@ -186,11 +186,16 @@ mod data {
                     window.get_report_to_year(),
                 )
             };
-            day.parse::<u32>()
-                .zip(month.parse::<u32>())
-                .zip(year.parse::<i32>())
-                .and_then(|((day, month), year)| NaiveDate::from_ymd_opt(year, month, day))
-                .unwrap_or_else(Self::today)
+            match (
+                day.parse::<u32>(),
+                month.parse::<u32>(),
+                year.parse::<i32>(),
+            ) {
+                (Ok(day), Ok(month), Ok(year)) => {
+                    NaiveDate::from_ymd_opt(year, month, day).unwrap_or_else(Self::today)
+                }
+                _ => Self::today(),
+            }
         }
 
         pub fn set_report_date(window: &MainWindow, target: i32, date: NaiveDate) {

@@ -224,7 +224,7 @@ pub fn build_report(repo: &Repository, filter: &ReportFilter) -> Result<Report> 
 
 fn flow_points(filter: &ReportFilter, by_day: &HashMap<NaiveDate, (i64, i64)>) -> Vec<FlowPoint> {
     let days = (filter.to - filter.from).num_days().max(0) as u64 + 1;
-    let buckets = days.min(7).max(1);
+    let buckets = days.clamp(1, 7);
     (0..buckets)
         .map(|bucket| {
             let start = bucket * days / buckets;

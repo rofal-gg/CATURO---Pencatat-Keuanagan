@@ -267,7 +267,7 @@ component ReportFilterRow inherits Rectangle {
             horizontal-stretch: 1;
             vertical-stretch: 0;
             height: 44px * root.scale;
-            viewport-width: max(self.width, 110px * root.scale + root.choices.length * 110px * root.scale);
+            content-width: max(self.width, 110px * root.scale + root.choices.length * 110px * root.scale);
             HorizontalLayout {
                 spacing: 8px * root.scale;
                 FilterChip {
