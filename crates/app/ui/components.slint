@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 export enum IconName {
     home, sparkles, mic, chart, flame, sync, card, bell, settings,
     wallet, plus, chevron, back, receipt, transfer, repeat, file,
-    eye, eye_off, check, trash, pencil, close, star, sliders, calendar, send,
+    eye, eye_off, check, trash, pencil, close, star, sliders, calendar, send, clock,
 }
 
 export enum ChipTone { teal, orange, blue, neutral }
@@ -34,6 +34,11 @@ export struct ReportPoint {
     label: string,
     income-ratio: float,
     expense-ratio: float,
+}
+
+export struct CalcResult {
+    label: string,
+    value: string,
 }
 
 export component Icon inherits Image {
@@ -73,6 +78,7 @@ export component Icon inherits Image {
         root.name == IconName.star ? @image-url("icons/star.svg") :
         root.name == IconName.calendar ? @image-url("icons/calendar.svg") :
         root.name == IconName.send ? @image-url("icons/send.svg") :
+        root.name == IconName.clock ? @image-url("icons/clock.svg") :
         @image-url("icons/sliders.svg");
 }
 

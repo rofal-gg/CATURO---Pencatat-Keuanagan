@@ -1,7 +1,8 @@
 import "fonts/DMSans-variable.ttf";
 import { Theme } from "theme.slint";
+import { Slider } from "std-widgets.slint";
 import {
-    Button, ButtonTone, Chip, ChipTone, Choice, ChoiceRow, EmptyState,
+    Button, ButtonTone, CalcResult, Chip, ChipTone, Choice, ChoiceRow, EmptyState,
     HeaderIconButton, Icon, IconName, NavItem, ReportCategory, ReportPoint,
     SectionHeading, TxRow, TxRowView,
 } from "components.slint";
@@ -399,6 +400,196 @@ component CategoryBarCard inherits Rectangle {
     }
 }
 
+component CalculatorField inherits Rectangle {
+    in-out property <string> label;
+    in-out property <string> value;
+    in-out property <float> slider-value;
+    in property <float> minimum;
+    in property <float> maximum;
+    in property <float> step-size;
+    in property <string> prefix;
+    in property <string> suffix;
+    in property <string> min-label;
+    in property <string> max-label;
+    in property <float> scale: 1;
+    callback edited(string);
+    callback changed(float);
+
+    VerticalLayout {
+        alignment: start;
+        spacing: 6px * root.scale;
+        Text {
+            text: root.label;
+            font-size: 12px * root.scale;
+            font-weight: 600;
+            color: Theme.muted;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        Rectangle {
+            height: 44px * root.scale;
+            background: Theme.field;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: Theme.control-radius * root.scale;
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                padding-left: 12px * root.scale;
+                padding-right: 12px * root.scale;
+                spacing: 6px * root.scale;
+                if root.prefix != "" : Text {
+                    text: root.prefix;
+                    font-size: 14px * root.scale;
+                    font-weight: 600;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+                TextInput {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text <=> root.value;
+                    input-type: decimal;
+                    font-size: 16px * root.scale;
+                    color: Theme.text;
+                    horizontal-alignment: right;
+                    vertical-alignment: center;
+                    edited => { root.edited(self.text); }
+                }
+                if root.suffix != "" : Text {
+                    text: root.suffix;
+                    font-size: 12px * root.scale;
+                    color: Theme.muted;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Slider {
+            height: 28px * root.scale;
+            minimum: root.minimum;
+            maximum: root.maximum;
+            step: root.step-size;
+            value <=> root.slider-value;
+            changed(value) => { root.changed(value); }
+        }
+        HorizontalLayout {
+            Text {
+                text: root.min-label;
+                font-size: 11px * root.scale;
+                color: Theme.muted;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: root.max-label;
+                font-size: 11px * root.scale;
+                color: Theme.muted;
+            }
+        }
+    }
+}
+
+component RealitySection inherits Rectangle {
+    in property <string> eyebrow;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <IconName> name;
+    in property <float> scale: 1;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px * root.scale;
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 40px * root.scale;
+            height: 40px * root.scale;
+            border-radius: Theme.control-radius * root.scale;
+            background: Theme.orange-soft;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.name;
+                size: 21px * root.scale;
+                tint: Theme.orange-ink;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            Text {
+                text: root.title;
+                font-size: 18px * root.scale;
+                font-weight: 600;
+                color: Theme.text;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                font-size: 13px * root.scale;
+                color: Theme.muted;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component CalculatorCard inherits Rectangle {
+    in property <string> title;
+    in property <string> subtitle;
+    in property <IconName> name;
+    in property <color> icon-background;
+    in property <color> icon-tint;
+    in property <float> scale: 1;
+    callback clicked();
+
+    horizontal-stretch: 1;
+    min-height: 184px * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.card-radius * root.scale;
+    drop-shadow-offset-y: 8px * root.scale;
+    drop-shadow-blur: 24px * root.scale;
+    drop-shadow-color: #1f29370f;
+    VerticalLayout {
+        alignment: start;
+        spacing: 8px * root.scale;
+        padding: 16px * root.scale;
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 48px * root.scale;
+            height: 48px * root.scale;
+            border-radius: 16px * root.scale;
+            background: root.icon-background;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.name;
+                size: 25px * root.scale;
+                tint: root.icon-tint;
+            }
+        }
+        Text {
+            text: root.title;
+            font-size: 18px * root.scale;
+            font-weight: 600;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.subtitle;
+            font-size: 13px * root.scale;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
     background: Theme.bg;
@@ -494,6 +685,33 @@ export component MainWindow inherits Window {
     in-out property <string> report-filter-title: "Pilih Filter";
     in-out property <IconName> report-filter-icon: IconName.wallet;
 
+    in-out property <int> calc-kind: -1;
+    in-out property <bool> calc-sheet-open: false;
+    in-out property <bool> calc-calculated: false;
+    in-out property <[CalcResult]> calc-results: [];
+    in-out property <string> calc-value-0: "150000";
+    in-out property <string> calc-value-1: "3";
+    in-out property <string> calc-value-2: "5";
+    in-out property <string> calc-value-3: "5000000";
+    in-out property <string> calc-value-4: "1000000";
+    in-out property <string> calc-value-5: "8";
+    in-out property <string> calc-value-6: "10";
+    in-out property <string> calc-value-7: "30";
+    in-out property <string> calc-value-8: "75";
+    in-out property <string> calc-value-9: "1";
+    in-out property <string> calc-value-10: "30000";
+    in-out property <float> calc-slider-0: 150000;
+    in-out property <float> calc-slider-1: 3;
+    in-out property <float> calc-slider-2: 5;
+    in-out property <float> calc-slider-3: 5000000;
+    in-out property <float> calc-slider-4: 1000000;
+    in-out property <float> calc-slider-5: 8;
+    in-out property <float> calc-slider-6: 10;
+    in-out property <float> calc-slider-7: 30;
+    in-out property <float> calc-slider-8: 75;
+    in-out property <float> calc-slider-9: 1;
+    in-out property <float> calc-slider-10: 30000;
+
     callback request-refresh();
     callback refresh-report();
     callback set-report-period(int);
@@ -521,6 +739,10 @@ export component MainWindow inherits Window {
     callback calendar-shift(int);
     callback calendar-pick(int);
     callback toggle-balance();
+    callback open-calculator(int);
+    callback calc-text-edited(int, string);
+    callback calc-slider-changed(int, float);
+    callback run-calculator();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -535,6 +757,17 @@ export component MainWindow inherits Window {
     out property <length> mode-button-width: (root.width - 36px * root.scale) / 3;
     out property <length> calendar-sheet-height: min(root.height * 0.9, 480px * root.scale + root.bottom-inset);
     out property <length> report-filter-sheet-height: min(root.height * 0.86, (140px + root.report-filter-choices.length * 64px) * root.scale + root.bottom-inset);
+    out property <length> calc-sheet-height: min(root.height * 0.92, 820px * root.scale + root.bottom-inset);
+    out property <string> calc-title: root.calc-kind == 0 ? "Jebakan Langganan" :
+        root.calc-kind == 1 ? "Bunga Majemuk" :
+        root.calc-kind == 2 ? "Realita Usia" : "Biaya Rokok";
+    out property <string> calc-subtitle: root.calc-kind == 0 ? "Langganan bulanan → total tahunan" :
+        root.calc-kind == 1 ? "Mulai investasi lebih awal → pensiun kaya" :
+        root.calc-kind == 2 ? "Berapa persen hidupmu sudah terpakai" :
+        "Bungkus/hari → uang + umur hilang";
+    out property <IconName> calc-icon: root.calc-kind == 0 ? IconName.repeat :
+        root.calc-kind == 1 ? IconName.chart :
+        root.calc-kind == 2 ? IconName.clock : IconName.flame;
 
     out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
         root.active-tab == 1 ? "Asisten" :
@@ -555,7 +788,9 @@ export component MainWindow inherits Window {
     back-scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Back) {
-                if (root.report-filter-sheet-open) {
+                if (root.calc-sheet-open) {
+                    root.calc-sheet-open = false;
+                } else if (root.report-filter-sheet-open) {
                     root.report-filter-sheet-open = false;
                 } else if (root.date-sheet-open) {
                     root.date-sheet-open = false;
@@ -1335,14 +1570,131 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if root.active-tab == 3 : EmptyState {
-                vertical-stretch: 0;
-                alignment: start;
-                padding-top: 32px * root.scale;
-                scale: root.scale;
-                name: root.tab-icon;
-                title: "Segera hadir";
-                description: "Konten tab ini akan hadir di tahap berikutnya.";
+            if root.active-tab == 3 : Flickable {
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 16px * root.scale;
+                    padding-left: Theme.page-padding * root.scale;
+                    padding-right: Theme.page-padding * root.scale;
+                    padding-bottom: 48px * root.scale;
+
+                    Text {
+                        text: "Jujur tanpa filter soal keuanganmu";
+                        font-size: 15px * root.scale;
+                        color: Theme.muted;
+                        wrap: word-wrap;
+                    }
+                    RealitySection {
+                        scale: root.scale;
+                        name: IconName.sparkles;
+                        title: "Insight Spesial Untukmu";
+                        subtitle: "Berdasarkan data pengeluaranmu bulan ini";
+                    }
+                    Card {
+                        scale: root.scale;
+                        VerticalLayout {
+                            alignment: start;
+                            spacing: 8px * root.scale;
+                            padding: 16px * root.scale;
+                            Rectangle {
+                                horizontal-stretch: 0;
+                                vertical-stretch: 0;
+                                width: 48px * root.scale;
+                                height: 48px * root.scale;
+                                border-radius: 16px * root.scale;
+                                background: Theme.blue-soft;
+                                Icon {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    name: IconName.chart;
+                                    size: 25px * root.scale;
+                                    tint: Theme.blue-ink;
+                                }
+                            }
+                            Text {
+                                text: "Dompetmu aman sejauh ini!";
+                                font-size: 18px * root.scale;
+                                font-weight: 600;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Tapi yakin nggak ada kategori pengeluaran yang mau kamu tes ombak?";
+                                font-size: 15px * root.scale;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            Button {
+                                text: "Pilih Kategoriku Sendiri";
+                                scale: root.scale;
+                                clicked => {
+                                    root.active-tab = 2;
+                                    root.request-refresh();
+                                    root.open-report-filter(2);
+                                }
+                            }
+                        }
+                    }
+                    RealitySection {
+                        scale: root.scale;
+                        name: IconName.sliders;
+                        title: "Kalkulator Realita";
+                        subtitle: "Mainkan, hitung, dan share ke temanmu";
+                    }
+                    Text {
+                        text: "KEUANGAN & WAKTU HIDUP";
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        letter-spacing: 0.96px * root.scale;
+                        color: Theme.primary-dark;
+                        wrap: no-wrap;
+                    }
+                    VerticalLayout {
+                        spacing: 8px * root.scale;
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            CalculatorCard {
+                                scale: root.scale;
+                                name: IconName.repeat;
+                                title: "Jebakan Langganan";
+                                subtitle: "Langganan bulanan → total tahunan";
+                                icon-background: Theme.blue-soft;
+                                icon-tint: Theme.blue-ink;
+                                clicked => { root.open-calculator(0); }
+                            }
+                            CalculatorCard {
+                                scale: root.scale;
+                                name: IconName.chart;
+                                title: "Bunga Majemuk";
+                                subtitle: "Mulai investasi lebih awal → pensiun kaya";
+                                icon-background: Theme.primary-soft;
+                                icon-tint: Theme.primary-dark;
+                                clicked => { root.open-calculator(1); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            CalculatorCard {
+                                scale: root.scale;
+                                name: IconName.clock;
+                                title: "Realita Usia";
+                                subtitle: "Berapa persen hidupmu sudah terpakai";
+                                icon-background: Theme.orange-soft;
+                                icon-tint: Theme.orange-ink;
+                                clicked => { root.open-calculator(2); }
+                            }
+                            CalculatorCard {
+                                scale: root.scale;
+                                name: IconName.flame;
+                                title: "Biaya Rokok";
+                                subtitle: "Bungkus/hari → uang + umur hilang";
+                                icon-background: Theme.orange-soft;
+                                icon-tint: Theme.orange-ink;
+                                clicked => { root.open-calculator(3); }
+                            }
+                        }
+                    }
+                }
             }
         }
 
@@ -2282,6 +2634,312 @@ export component MainWindow inherits Window {
                     }
                     if cell > 0 : TouchArea {
                         clicked => { root.calendar-pick(cell); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.calc-sheet-open : Rectangle {
+        background: #1f293761;
+        TouchArea {
+            clicked => { root.calc-sheet-open = false; }
+        }
+    }
+    if root.calc-sheet-open : Rectangle {
+        y: root.height - root.calc-sheet-height;
+        height: root.calc-sheet-height;
+        background: Theme.card;
+        border-top-left-radius: Theme.card-radius * root.scale;
+        border-top-right-radius: Theme.card-radius * root.scale;
+        drop-shadow-offset-y: -8px * root.scale;
+        drop-shadow-blur: 24px * root.scale;
+        drop-shadow-color: #1f293714;
+        VerticalLayout {
+            padding-left: 16px * root.scale;
+            padding-right: 16px * root.scale;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            spacing: 10px * root.scale;
+            Rectangle {
+                height: 16px * root.scale;
+                Rectangle {
+                    x: (parent.width - 40px * root.scale) / 2;
+                    y: 6px * root.scale;
+                    width: 40px * root.scale;
+                    height: 4px * root.scale;
+                    border-radius: 2px * root.scale;
+                    background: #d5dce4;
+                }
+            }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                height: 44px * root.scale;
+                spacing: 16px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "KALKULATOR REALITA";
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        letter-spacing: 0.78px * root.scale;
+                        color: Theme.primary-dark;
+                    }
+                    Text {
+                        text: root.calc-title;
+                        font-size: 24px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 44px * root.scale;
+                    height: 44px * root.scale;
+                    border-radius: 12px * root.scale;
+                    background: Theme.subtle;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        name: IconName.close;
+                        size: 20px * root.scale;
+                        tint: Theme.muted;
+                    }
+                    TouchArea {
+                        clicked => { root.calc-sheet-open = false; }
+                    }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 12px * root.scale;
+                    padding-bottom: 8px * root.scale;
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        height: 40px * root.scale;
+                        spacing: 12px * root.scale;
+                        Rectangle {
+                            horizontal-stretch: 0;
+                            vertical-stretch: 0;
+                            width: 40px * root.scale;
+                            height: 40px * root.scale;
+                            border-radius: Theme.control-radius * root.scale;
+                            background: Theme.orange-soft;
+                            Icon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                name: root.calc-icon;
+                                size: 23px * root.scale;
+                                tint: Theme.orange-ink;
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: root.calc-subtitle;
+                            font-size: 15px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if root.calc-kind == 0 : CalculatorField {
+                        scale: root.scale;
+                        label: "BIAYA LANGGANAN PER BULAN";
+                        value <=> root.calc-value-0;
+                        slider-value <=> root.calc-slider-0;
+                        minimum: 0;
+                        maximum: 2000000;
+                        step-size: 10000;
+                        prefix: "Rp";
+                        suffix: "/ langganan";
+                        min-label: "Rp 0";
+                        max-label: "Rp 2 Juta";
+                        edited(text) => { root.calc-text-edited(0, text); }
+                        changed(value) => { root.calc-slider-changed(0, value); }
+                    }
+                    if root.calc-kind == 0 : CalculatorField {
+                        scale: root.scale;
+                        label: "JUMLAH LANGGANAN";
+                        value <=> root.calc-value-1;
+                        slider-value <=> root.calc-slider-1;
+                        minimum: 1;
+                        maximum: 20;
+                        step-size: 1;
+                        suffix: "langganan";
+                        min-label: "1";
+                        max-label: "20";
+                        edited(text) => { root.calc-text-edited(1, text); }
+                        changed(value) => { root.calc-slider-changed(1, value); }
+                    }
+                    if root.calc-kind == 0 : CalculatorField {
+                        scale: root.scale;
+                        label: "DURASI BERLANGGANAN";
+                        value <=> root.calc-value-2;
+                        slider-value <=> root.calc-slider-2;
+                        minimum: 1;
+                        maximum: 20;
+                        step-size: 1;
+                        suffix: "tahun";
+                        min-label: "1 Tahun";
+                        max-label: "20 Tahun";
+                        edited(text) => { root.calc-text-edited(2, text); }
+                        changed(value) => { root.calc-slider-changed(2, value); }
+                    }
+                    if root.calc-kind == 1 : CalculatorField {
+                        scale: root.scale;
+                        label: "INVESTASI AWAL";
+                        value <=> root.calc-value-3;
+                        slider-value <=> root.calc-slider-3;
+                        minimum: 0;
+                        maximum: 100000000;
+                        step-size: 500000;
+                        prefix: "Rp";
+                        min-label: "Rp 0";
+                        max-label: "Rp 100 Juta";
+                        edited(text) => { root.calc-text-edited(3, text); }
+                        changed(value) => { root.calc-slider-changed(3, value); }
+                    }
+                    if root.calc-kind == 1 : CalculatorField {
+                        scale: root.scale;
+                        label: "SETORAN BULANAN";
+                        value <=> root.calc-value-4;
+                        slider-value <=> root.calc-slider-4;
+                        minimum: 0;
+                        maximum: 10000000;
+                        step-size: 100000;
+                        prefix: "Rp";
+                        suffix: "/ bulan";
+                        min-label: "Rp 0";
+                        max-label: "Rp 10 Juta";
+                        edited(text) => { root.calc-text-edited(4, text); }
+                        changed(value) => { root.calc-slider-changed(4, value); }
+                    }
+                    if root.calc-kind == 1 : CalculatorField {
+                        scale: root.scale;
+                        label: "IMBAL HASIL PER TAHUN";
+                        value <=> root.calc-value-5;
+                        slider-value <=> root.calc-slider-5;
+                        minimum: 0;
+                        maximum: 20;
+                        step-size: 1;
+                        suffix: "%";
+                        min-label: "0%";
+                        max-label: "20%";
+                        edited(text) => { root.calc-text-edited(5, text); }
+                        changed(value) => { root.calc-slider-changed(5, value); }
+                    }
+                    if root.calc-kind == 1 : CalculatorField {
+                        scale: root.scale;
+                        label: "DURASI INVESTASI";
+                        value <=> root.calc-value-6;
+                        slider-value <=> root.calc-slider-6;
+                        minimum: 1;
+                        maximum: 40;
+                        step-size: 1;
+                        suffix: "tahun";
+                        min-label: "1 Tahun";
+                        max-label: "40 Tahun";
+                        edited(text) => { root.calc-text-edited(6, text); }
+                        changed(value) => { root.calc-slider-changed(6, value); }
+                    }
+                    if root.calc-kind == 2 : CalculatorField {
+                        scale: root.scale;
+                        label: "USIA SAAT INI";
+                        value <=> root.calc-value-7;
+                        slider-value <=> root.calc-slider-7;
+                        minimum: 18;
+                        maximum: 80;
+                        step-size: 1;
+                        suffix: "tahun";
+                        min-label: "18 Tahun";
+                        max-label: "80 Tahun";
+                        edited(text) => { root.calc-text-edited(7, text); }
+                        changed(value) => { root.calc-slider-changed(7, value); }
+                    }
+                    if root.calc-kind == 2 : CalculatorField {
+                        scale: root.scale;
+                        label: "HARAPAN HIDUP";
+                        value <=> root.calc-value-8;
+                        slider-value <=> root.calc-slider-8;
+                        minimum: 40;
+                        maximum: 100;
+                        step-size: 1;
+                        suffix: "tahun";
+                        min-label: "40 Tahun";
+                        max-label: "100 Tahun";
+                        edited(text) => { root.calc-text-edited(8, text); }
+                        changed(value) => { root.calc-slider-changed(8, value); }
+                    }
+                    if root.calc-kind == 3 : CalculatorField {
+                        scale: root.scale;
+                        label: "BUNGKUS ROKOK PER HARI";
+                        value <=> root.calc-value-9;
+                        slider-value <=> root.calc-slider-9;
+                        minimum: 0;
+                        maximum: 5;
+                        step-size: 0.5;
+                        suffix: "bungkus / hari";
+                        min-label: "0";
+                        max-label: "5 bungkus / hari";
+                        edited(text) => { root.calc-text-edited(9, text); }
+                        changed(value) => { root.calc-slider-changed(9, value); }
+                    }
+                    if root.calc-kind == 3 : CalculatorField {
+                        scale: root.scale;
+                        label: "HARGA PER BUNGKUS";
+                        value <=> root.calc-value-10;
+                        slider-value <=> root.calc-slider-10;
+                        minimum: 5000;
+                        maximum: 100000;
+                        step-size: 1000;
+                        prefix: "Rp";
+                        suffix: "/ bungkus";
+                        min-label: "Rp 5.000";
+                        max-label: "Rp 100.000";
+                        edited(text) => { root.calc-text-edited(10, text); }
+                        changed(value) => { root.calc-slider-changed(10, value); }
+                    }
+                    if root.calc-calculated : Rectangle {
+                        background: Theme.field;
+                        border-width: 1px;
+                        border-color: #237f8152;
+                        border-radius: Theme.control-radius * root.scale;
+                        VerticalLayout {
+                            padding: 8px * root.scale;
+                            for result in root.calc-results : Rectangle {
+                                height: 44px * root.scale;
+                                HorizontalLayout {
+                                    cross-axis-alignment: center;
+                                    spacing: 16px * root.scale;
+                                    Text {
+                                        text: result.label;
+                                        font-size: 13px * root.scale;
+                                        color: Theme.text;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                    }
+                                    Rectangle { horizontal-stretch: 1; }
+                                    Text {
+                                        text: result.value;
+                                        font-size: 15px * root.scale;
+                                        font-weight: 700;
+                                        color: Theme.primary-dark;
+                                        horizontal-alignment: right;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Button {
+                        text: "HITUNG";
+                        scale: root.scale;
+                        horizontal-stretch: 1;
+                        clicked => { root.run-calculator(); }
                     }
                 }
             }

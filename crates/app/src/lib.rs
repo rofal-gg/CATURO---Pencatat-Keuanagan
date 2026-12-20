@@ -7,6 +7,10 @@ mod data {
     use std::path::Path;
 
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
+    use caturo_core::calculator::{
+        AgeInput, CompoundInput, SmokingInput, SubscriptionInput, age, compound, smoking,
+        subscriptions,
+    };
     use caturo_core::money::{format_rupiah, parse_amount};
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
@@ -17,7 +21,7 @@ mod data {
     use chrono::{Datelike, Local, NaiveDate};
     use slint::{ModelRc, SharedString, VecModel};
 
-    use super::{Choice, IconName, MainWindow, ReportCategory, ReportPoint, TxRow};
+    use super::{CalcResult, Choice, IconName, MainWindow, ReportCategory, ReportPoint, TxRow};
 
     const MONTHS: [&str; 12] = [
         "Januari",
@@ -976,6 +980,255 @@ mod data {
         grouped
     }
 
+    const CALC_MIN: [f64; 11] = [
+        0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 18.0, 40.0, 0.0, 5_000.0,
+    ];
+    const CALC_MAX: [f64; 11] = [
+        2_000_000.0, 20.0, 20.0, 100_000_000.0, 10_000_000.0, 20.0, 40.0, 80.0, 100.0, 5.0,
+        100_000.0,
+    ];
+    const CALC_DEFAULT: [f64; 11] = [
+        150_000.0, 3.0, 5.0, 5_000_000.0, 1_000_000.0, 8.0, 10.0, 30.0, 75.0, 1.0, 30_000.0,
+    ];
+
+    fn calc_index(index: i32) -> usize {
+        usize::try_from(index).unwrap_or_default().min(CALC_MIN.len() - 1)
+    }
+
+    fn bounded_calc_value(index: i32, value: f64) -> f64 {
+        let slot = calc_index(index);
+        if value.is_finite() {
+            value.clamp(CALC_MIN[slot], CALC_MAX[slot])
+        } else {
+            CALC_DEFAULT[slot]
+        }
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    fn calc_text(index: i32, value: f64) -> String {
+        if index == 9 && value.fract() != 0.0 {
+            format!("{value:.1}")
+        } else {
+            format!("{}", value.round() as i64)
+        }
+    }
+
+    fn read_calc_value(window: &MainWindow, index: i32) -> f64 {
+        let text = match index {
+            0 => window.get_calc_value_0(),
+            1 => window.get_calc_value_1(),
+            2 => window.get_calc_value_2(),
+            3 => window.get_calc_value_3(),
+            4 => window.get_calc_value_4(),
+            5 => window.get_calc_value_5(),
+            6 => window.get_calc_value_6(),
+            7 => window.get_calc_value_7(),
+            8 => window.get_calc_value_8(),
+            9 => window.get_calc_value_9(),
+            10 => window.get_calc_value_10(),
+            _ => SharedString::new(),
+        };
+        text.parse::<f64>()
+            .unwrap_or(CALC_DEFAULT[calc_index(index)])
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+    fn write_calc_field(window: &MainWindow, index: i32, value: f64, update_slider: bool) {
+        let value = bounded_calc_value(index, value);
+        let text = SharedString::from(calc_text(index, value));
+        match index {
+            0 => {
+                window.set_calc_value_0(text);
+                if update_slider {
+                    window.set_calc_slider_0(value as f32);
+                }
+            }
+            1 => {
+                window.set_calc_value_1(text);
+                if update_slider {
+                    window.set_calc_slider_1(value as f32);
+                }
+            }
+            2 => {
+                window.set_calc_value_2(text);
+                if update_slider {
+                    window.set_calc_slider_2(value as f32);
+                }
+            }
+            3 => {
+                window.set_calc_value_3(text);
+                if update_slider {
+                    window.set_calc_slider_3(value as f32);
+                }
+            }
+            4 => {
+                window.set_calc_value_4(text);
+                if update_slider {
+                    window.set_calc_slider_4(value as f32);
+                }
+            }
+            5 => {
+                window.set_calc_value_5(text);
+                if update_slider {
+                    window.set_calc_slider_5(value as f32);
+                }
+            }
+            6 => {
+                window.set_calc_value_6(text);
+                if update_slider {
+                    window.set_calc_slider_6(value as f32);
+                }
+            }
+            7 => {
+                window.set_calc_value_7(text);
+                if update_slider {
+                    window.set_calc_slider_7(value as f32);
+                }
+            }
+            8 => {
+                window.set_calc_value_8(text);
+                if update_slider {
+                    window.set_calc_slider_8(value as f32);
+                }
+            }
+            9 => {
+                window.set_calc_value_9(text);
+                if update_slider {
+                    window.set_calc_slider_9(value as f32);
+                }
+            }
+            10 => {
+                window.set_calc_value_10(text);
+                if update_slider {
+                    window.set_calc_slider_10(value as f32);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    pub fn open_calculator(window: &MainWindow, kind: i32) {
+        window.set_calc_kind(kind);
+        window.set_calc_calculated(false);
+        window.set_calc_sheet_open(true);
+    }
+
+    pub fn calc_text_edited(window: &MainWindow, index: i32, text: &str) {
+        let cleaned: String = if index == 9 {
+            text.chars()
+                .filter(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
+                .take(12)
+                .collect::<String>()
+                .replace(',', ".")
+        } else {
+            text.chars().filter(|ch| ch.is_ascii_digit()).take(12).collect()
+        };
+        let parsed = cleaned
+            .parse::<f64>()
+            .unwrap_or(CALC_DEFAULT[calc_index(index)]);
+        write_calc_field(window, index, parsed, true);
+        window.set_calc_calculated(false);
+    }
+
+    pub fn calc_slider_changed(window: &MainWindow, index: i32, value: f32) {
+        write_calc_field(window, index, f64::from(value), false);
+        window.set_calc_calculated(false);
+    }
+
+    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+    pub fn run_calculator(window: &MainWindow) {
+        let values: Vec<f64> = (0..11).map(|index| read_calc_value(window, index)).collect();
+        let rows: Vec<CalcResult> = match window.get_calc_kind() {
+            0 => {
+                let result = subscriptions(SubscriptionInput::new(
+                    values[0].round() as i64,
+                    values[1].round() as i32,
+                    values[2].round() as i32,
+                ));
+                vec![
+                    CalcResult {
+                        label: "Biaya per Bulan".into(),
+                        value: format_rupiah(result.monthly_total).into(),
+                    },
+                    CalcResult {
+                        label: "Biaya per Tahun".into(),
+                        value: format_rupiah(result.annual).into(),
+                    },
+                    CalcResult {
+                        label: format!("Total {} Tahun", values[2].round() as i32).into(),
+                        value: format_rupiah(result.lifetime).into(),
+                    },
+                ]
+            }
+            1 => {
+                let result = compound(CompoundInput::new(
+                    values[3].round() as i64,
+                    values[4].round() as i64,
+                    values[5],
+                    values[6].round() as i32,
+                ));
+                vec![
+                    CalcResult {
+                        label: "Total Modal".into(),
+                        value: format_rupiah(result.capital).into(),
+                    },
+                    CalcResult {
+                        label: "Nilai Akhir".into(),
+                        value: format_rupiah(result.future).into(),
+                    },
+                    CalcResult {
+                        label: "Keuntungan Bunga".into(),
+                        value: format_rupiah(result.gain).into(),
+                    },
+                ]
+            }
+            2 => {
+                let result = age(AgeInput::new(
+                    values[7].round() as i32,
+                    values[8].round() as i32,
+                ));
+                vec![
+                    CalcResult {
+                        label: "Usia Saat Ini".into(),
+                        value: format!("{} Tahun", result.current).into(),
+                    },
+                    CalcResult {
+                        label: "Sisa Waktu".into(),
+                        value: format!("{} Tahun", result.remaining).into(),
+                    },
+                    CalcResult {
+                        label: "Hidup Terpakai".into(),
+                        value: format!("{}%", result.used_percent).into(),
+                    },
+                ]
+            }
+            3 => {
+                let result = smoking(SmokingInput::new(values[9], values[10].round() as i64));
+                vec![
+                    CalcResult {
+                        label: "Biaya per Hari".into(),
+                        value: format_rupiah(result.daily).into(),
+                    },
+                    CalcResult {
+                        label: "Biaya per Tahun".into(),
+                        value: format_rupiah(result.annual).into(),
+                    },
+                    CalcResult {
+                        label: "Uang Terbakar 10 Tahun".into(),
+                        value: format_rupiah(result.ten_years).into(),
+                    },
+                    CalcResult {
+                        label: "Hari Hidup Hilang".into(),
+                        value: format!("{} Hari", result.days_lost).into(),
+                    },
+                ]
+            }
+            _ => Vec::new(),
+        };
+        window.set_calc_results(ModelRc::new(VecModel::from(rows)));
+        window.set_calc_calculated(true);
+    }
+
     pub fn show_notice(window: &MainWindow, message: &str) {
         window.invoke_show_notice(SharedString::from(message));
     }
@@ -1020,13 +1273,27 @@ mod data {
             assert_eq!(cells.iter().filter(|&&day| day > 0).count(), 28);
             assert_eq!(month_label(2026, 12), "Desember 2026");
         }
+
+        #[test]
+        fn calculator_inputs_are_clamped_before_reaching_core() {
+            assert_eq!(bounded_calc_value(0, -5.0), 0.0);
+            assert_eq!(bounded_calc_value(0, 9_000_000.0), 2_000_000.0);
+            assert_eq!(bounded_calc_value(5, -2.0), 0.0);
+            assert_eq!(bounded_calc_value(5, 99.0), 20.0);
+            assert_eq!(bounded_calc_value(9, f64::NAN), 1.0);
+            assert_eq!(calc_text(0, 150_000.0), "150000");
+            assert_eq!(calc_text(9, 0.5), "0.5");
+        }
     }
 }
 
 #[cfg(target_os = "android")]
 mod android_ui {
     use super::*;
-    use crate::data::{Controller, show_notice};
+    use crate::data::{
+        Controller, calc_slider_changed, calc_text_edited, open_calculator, run_calculator,
+        show_notice,
+    };
     use caturo_core::Repository;
 
     fn java_static_string(app: &slint::android::AndroidApp, method: &str) -> Option<String> {
@@ -1405,6 +1672,39 @@ mod android_ui {
                     let text = controller.share_report_text(&window);
                     share_text(&share_app, "Laporan Keuangan Caturo", &text);
                     show_notice(&window, "Laporan siap dibagikan");
+                }
+            }
+        });
+
+        window.on_open_calculator({
+            let window_weak = window.as_weak();
+            move |kind| {
+                if let Some(window) = window_weak.upgrade() {
+                    open_calculator(&window, kind);
+                }
+            }
+        });
+        window.on_calc_text_edited({
+            let window_weak = window.as_weak();
+            move |index, text| {
+                if let Some(window) = window_weak.upgrade() {
+                    calc_text_edited(&window, index, &text);
+                }
+            }
+        });
+        window.on_calc_slider_changed({
+            let window_weak = window.as_weak();
+            move |index, value| {
+                if let Some(window) = window_weak.upgrade() {
+                    calc_slider_changed(&window, index, value);
+                }
+            }
+        });
+        window.on_run_calculator({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    run_calculator(&window);
                 }
             }
         });

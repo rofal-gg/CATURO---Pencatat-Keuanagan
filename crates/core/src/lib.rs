@@ -1,5 +1,6 @@
 pub mod balance;
 pub mod budget;
+pub mod calculator;
 pub mod csv;
 pub mod error;
 pub mod migrations;
@@ -11,6 +12,10 @@ pub mod repository;
 pub mod utterance;
 
 pub use balance::{Cashflow, cashflow, total_balance, wallet_balance};
+pub use calculator::{
+    AgeInput, AgeResult, CompoundInput, CompoundResult, SmokingInput, SmokingResult,
+    SubscriptionInput, SubscriptionResult, age, compound, smoking, subscriptions,
+};
 pub use error::{Error, Result};
 pub use migrations::{SCHEMA_VERSION, migrate, seed_categories, seed_wallet};
 pub use models::*;
