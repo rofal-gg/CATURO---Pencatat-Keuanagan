@@ -323,3 +323,10 @@
 - **HP fisik tidak terjangkau dari Mac pada sesi ini**: `adb devices` hanya menampilkan emulator; `adb connect 172.16.15.219:5555` → `No route to host` dan `ping` 100% packet loss. Perlu pengguna menyalakan wireless debugging / menyambung HP ke jaringan yang sama dengan Mac untuk uji pada perangkat asli.
 - Belum diuji: build rilis + keystore (Tahap 13), edit/hapus setelah perubahan ini pada HP fisik.
 - Langkah uji manual di HP (maksimal 5): sambungkan HP ke Mac lalu pasang APK; buka Catat Transaksi dan pastikan latar merah, ketuk Pemasukan → hijau; ketuk kolom tanggal → kalender tampil, pilih tanggal lain; ketuk "Hari ini" → centang muncul; ketik nominal 19 digit → angka mengecil dan tidak melebar; simpan transaksi → cek saldo berubah, force-stop → buka lagi → saldo tetap.
+
+### Header Beranda — sapaan pengguna (2026-12-19)
+- Permintaan pengguna: hapus "RUANG USAHA" dan "percobaan" di kiri atas, ganti dengan teks lebih besar; 4 tombol ikon nav disejajarkan satu baris dengan teks itu; teks tersebut nanti jadi nama pengguna, untuk sekarang pakai placeholder (bukan "achsony"). Setelah dikonfirmasi: placeholder `"Halo, Rofal"` dan tanggal tetap di bawah sapaan.
+- `app.slint`: properti baru `header-greeting: "Halo, Rofal"` (mudah diganti nama asli kemudian); `header-height` 140→92 px·scale; blok header dua baris diganti `HorizontalLayout` satu baris berisi `Text` sapaan 22px/700 (`horizontal-stretch: 1`, `overflow: elide`) + 4 `HeaderIconButton` sejajar di kanan, lalu `Text` tanggal 13px muted di bawahnya. Judul "caturo"/"Beranda" di seksi berikutnya tidak diubah.
+- Verifikasi macOS: `FMT_EXIT=0`; `cargo apk2 build -p app --target aarch64-linux-android` `BUILD_EXIT=0` + `Verification successful` + `16384 lib/arm64-v8a/libapp.so (OK)`.
+- Verifikasi visual emulator 1080×2400 (360dp): "Halo, Rofal" besar di kiri, empat ikon nav sejajar di kanan (tidak bertumpukan/terpotong), tanggal "Minggu, 20 Desember 2026" di bawahnya; "RUANG USAHA"/"percobaan" tidak muncul. Saldo dan transaksi tetap terbaca normal.
+- Belum diuji di HP fisik (Masih tidak terjangkau dari Mac). Commit `107881c`.
