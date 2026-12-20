@@ -790,29 +790,45 @@ export component MainWindow inherits Window {
         root.active-tab == 1 ? IconName.sparkles :
         root.active-tab == 2 ? IconName.chart : IconName.flame;
 
+    property <bool> back-guard: false;
+
+    back-timer := Timer {
+        interval: 320ms;
+        triggered => {
+            root.back-guard = false;
+            back-timer.running = false;
+        }
+    }
+
     back-scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Back) {
-                if (root.calc-sheet-open) {
-                    root.calc-sheet-open = false;
-                } else if (root.report-filter-sheet-open) {
-                    root.report-filter-sheet-open = false;
-                } else if (root.date-sheet-open) {
-                    root.date-sheet-open = false;
-                } else if (root.category-sheet-open) {
-                    root.category-sheet-open = false;
-                } else if (root.wallet-sheet-open) {
-                    root.wallet-sheet-open = false;
-                } else if (root.all-sheet-open) {
-                    root.all-sheet-open = false;
-                } else if (root.form-open) {
-                    root.close-form();
-                } else if (root.active-tab > 0) {
-                    root.active-tab = 0;
+                if (root.back-guard) {
+                    accept
                 } else {
-                    root.exit-app();
+                    root.back-guard = true;
+                    back-timer.running = true;
+                    if (root.calc-sheet-open) {
+                        root.calc-sheet-open = false;
+                    } else if (root.report-filter-sheet-open) {
+                        root.report-filter-sheet-open = false;
+                    } else if (root.date-sheet-open) {
+                        root.date-sheet-open = false;
+                    } else if (root.category-sheet-open) {
+                        root.category-sheet-open = false;
+                    } else if (root.wallet-sheet-open) {
+                        root.wallet-sheet-open = false;
+                    } else if (root.all-sheet-open) {
+                        root.all-sheet-open = false;
+                    } else if (root.form-open) {
+                        root.close-form();
+                    } else if (root.active-tab > 0) {
+                        root.active-tab = 0;
+                    } else {
+                        root.exit-app();
+                    }
+                    accept
                 }
-                accept
             } else {
                 reject
             }
