@@ -213,7 +213,8 @@ export component MainWindow inherits Window {
     forward-focus: back-scope;
 
     in-out property <string> date-text: "";
-    in-out property <string> header-greeting: "Halo, Rofal";
+    in-out property <string> header-title: "Caturo";
+    in-out property <string> user-greeting: "Halo, Rofal";
     in-out property <int> active-tab: 0;
     in-out property <string> notice-text: "";
     callback exit-app();
@@ -377,7 +378,7 @@ export component MainWindow inherits Window {
                     height: 44px * root.scale;
                     spacing: 6px * root.scale;
                     Text {
-                        text: root.header-greeting;
+                        text: root.header-title;
                         font-size: 22px * root.scale;
                         font-weight: 700;
                         color: Theme.text;
@@ -427,7 +428,7 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     width: root.width - 198px * root.scale;
                     Text {
-                        text: "caturo";
+                        text: root.user-greeting;
                         font-size: 13px * root.scale;
                         font-weight: 600;
                         color: Theme.primary-dark;
