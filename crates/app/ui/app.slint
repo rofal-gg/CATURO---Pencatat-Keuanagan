@@ -757,7 +757,12 @@ export component MainWindow inherits Window {
     out property <length> mode-button-width: (root.width - 36px * root.scale) / 3;
     out property <length> calendar-sheet-height: min(root.height * 0.9, 480px * root.scale + root.bottom-inset);
     out property <length> report-filter-sheet-height: min(root.height * 0.86, (140px + root.report-filter-choices.length * 64px) * root.scale + root.bottom-inset);
-    out property <length> calc-sheet-height: min(root.height * 0.92, 820px * root.scale + root.bottom-inset);
+    out property <length> calc-sheet-height: min(root.height * 0.92,
+        ((root.calc-kind == 1 ? 680px :
+            root.calc-kind == 2 ? 440px :
+            root.calc-kind == 3 ? 460px : 560px) +
+            (root.calc-calculated ? (root.calc-kind == 3 ? 210px : 160px) : 0px) + 24px)
+        * root.scale + root.bottom-inset);
     out property <string> calc-title: root.calc-kind == 0 ? "Jebakan Langganan" :
         root.calc-kind == 1 ? "Bunga Majemuk" :
         root.calc-kind == 2 ? "Realita Usia" : "Biaya Rokok";
