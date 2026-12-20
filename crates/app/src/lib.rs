@@ -219,21 +219,16 @@ mod data {
             let from = Self::report_date(window, 1);
             let (range_from, range_to) = period_range(period, anchor, from, anchor);
             let wallet_id = window.get_report_wallet_id();
-            let category_id = window.get_report_category_id();
+            let income_category_id = window.get_report_income_category_id();
+            let expense_category_id = window.get_report_expense_category_id();
+            let optional_id = |id: i32| if id < 0 { None } else { Some(id as i64) };
             ReportFilter {
                 period,
                 from: range_from,
                 to: range_to,
-                wallet_id: if wallet_id < 0 {
-                    None
-                } else {
-                    Some(wallet_id as i64)
-                },
-                category_id: if category_id < 0 {
-                    None
-                } else {
-                    Some(category_id as i64)
-                },
+                wallet_id: optional_id(wallet_id),
+                income_category_id: optional_id(income_category_id),
+                expense_category_id: optional_id(expense_category_id),
             }
         }
 
@@ -362,16 +357,22 @@ mod data {
                 .find(|choice| choice.id == selected_wallet)
                 .map(|choice| choice.name.clone())
                 .unwrap_or_else(|| SharedString::from("Semua"));
-            let selected_category = window.get_report_category_id();
-            let category_label = income_choices
+            let selected_income_category = window.get_report_income_category_id();
+            let income_category_label = income_choices
                 .iter()
-                .chain(expense_choices.iter())
-                .find(|choice| choice.id == selected_category)
+                .find(|choice| choice.id == selected_income_category)
+                .map(|choice| choice.name.clone())
+                .unwrap_or_else(|| SharedString::from("Semua"));
+            let selected_expense_category = window.get_report_expense_category_id();
+            let expense_category_label = expense_choices
+                .iter()
+                .find(|choice| choice.id == selected_expense_category)
                 .map(|choice| choice.name.clone())
                 .unwrap_or_else(|| SharedString::from("Semua"));
 
             window.set_report_wallet_label(wallet_label);
-            window.set_report_category_label(category_label);
+            window.set_report_income_category_label(income_category_label);
+            window.set_report_expense_category_label(expense_category_label);
             window.set_report_empty(report.count == 0);
             window.set_report_wallets(ModelRc::new(VecModel::from(wallet_choices)));
             window.set_report_income_categories(ModelRc::new(VecModel::from(income_choices)));
@@ -391,11 +392,6 @@ mod data {
             self.refresh_report(window);
         }
 
-        pub fn select_report_category(&self, window: &MainWindow, id: i32) {
-            window.set_report_category_id(id);
-            self.refresh_report(window);
-        }
-
         pub fn open_report_filter(&self, window: &MainWindow, kind: i32) {
             let (choices, selected, title, icon) = match kind {
                 0 => (
@@ -406,13 +402,13 @@ mod data {
                 ),
                 1 => (
                     window.get_report_income_categories(),
-                    window.get_report_category_id(),
+                    window.get_report_income_category_id(),
                     "Pilih Kategori Pemasukan",
                     IconName::Chart,
                 ),
                 _ => (
                     window.get_report_expense_categories(),
-                    window.get_report_category_id(),
+                    window.get_report_expense_category_id(),
                     "Pilih Kategori Pengeluaran",
                     IconName::File,
                 ),
@@ -426,10 +422,16 @@ mod data {
         }
 
         pub fn select_report_filter(&self, window: &MainWindow, id: i32) {
-            if window.get_report_filter_kind() == 0 {
-                self.select_report_wallet(window, id);
-            } else {
-                self.select_report_category(window, id);
+            match window.get_report_filter_kind() {
+                0 => self.select_report_wallet(window, id),
+                1 => {
+                    window.set_report_income_category_id(id);
+                    self.refresh_report(window);
+                }
+                _ => {
+                    window.set_report_expense_category_id(id);
+                    self.refresh_report(window);
+                }
             }
         }
 
@@ -1355,15 +1357,6 @@ mod android_ui {
             move |id| {
                 if let Some(window) = window_weak.upgrade() {
                     controller.select_report_wallet(&window, id);
-                }
-            }
-        });
-        window.on_select_report_category({
-            let window_weak = window.as_weak();
-            let controller = controller.clone();
-            move |id| {
-                if let Some(window) = window_weak.upgrade() {
-                    controller.select_report_category(&window, id);
                 }
             }
         });

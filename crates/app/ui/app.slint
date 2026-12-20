@@ -48,12 +48,13 @@ component QuickAction inherits Rectangle {
 component SegmentButton inherits Rectangle {
     in property <string> text;
     in property <bool> active: false;
+    in property <bool> compact: false;
     in property <float> scale: 1;
     in property <color> accent: Theme.primary-dark;
     callback clicked();
 
     horizontal-stretch: 1;
-    height: 60px * root.scale;
+    height: (root.compact ? 40px : 60px) * root.scale;
     border-radius: 13px * root.scale;
     background: root.active ? Theme.card : Colors.transparent;
     drop-shadow-offset-y: root.active ? 3px : 0;
@@ -63,7 +64,7 @@ component SegmentButton inherits Rectangle {
         alignment: center;
         Text {
             text: root.text;
-            font-size: 16px * root.scale;
+            font-size: (root.compact ? 13px : 16px) * root.scale;
             font-weight: 700;
             color: root.active ? root.accent : Theme.muted;
             horizontal-alignment: center;
@@ -467,9 +468,11 @@ export component MainWindow inherits Window {
     in-out property <string> report-to-year: "2026";
     in-out property <int> report-date-target: 0;
     in-out property <int> report-wallet-id: -1;
-    in-out property <int> report-category-id: -1;
+    in-out property <int> report-income-category-id: -1;
+    in-out property <int> report-expense-category-id: -1;
     in-out property <string> report-wallet-label: "Semua";
-    in-out property <string> report-category-label: "Semua";
+    in-out property <string> report-income-category-label: "Semua";
+    in-out property <string> report-expense-category-label: "Semua";
     in-out property <[Choice]> report-wallets: [];
     in-out property <[Choice]> report-income-categories: [];
     in-out property <[Choice]> report-expense-categories: [];
@@ -496,7 +499,6 @@ export component MainWindow inherits Window {
     callback set-report-period(int);
     callback report-shift(int);
     callback select-report-wallet(int);
-    callback select-report-category(int);
     callback pick-report-date(int);
     callback open-report-filter(int);
     callback select-report-filter(int);
@@ -691,7 +693,6 @@ export component MainWindow inherits Window {
         Rectangle {
             vertical-stretch: 1;
             if root.active-tab == 0 : Flickable {
-                content-height: 1074px * root.scale;
                 VerticalLayout {
                     alignment: start;
                     spacing: 16px * root.scale;
@@ -1012,42 +1013,45 @@ export component MainWindow inherits Window {
                 description: "Konten tab ini akan hadir di tahap berikutnya.";
             }
             if root.active-tab == 2 : Flickable {
-                content-height: (root.report-empty ? 900px : 1900px) * root.scale;
                 VerticalLayout {
                     alignment: start;
                     spacing: 16px * root.scale;
                     padding-left: Theme.page-padding * root.scale;
                     padding-right: Theme.page-padding * root.scale;
-                    padding-bottom: 100px * root.scale;
+                    padding-bottom: 48px * root.scale;
 
                     Rectangle {
-                        height: 76px * root.scale;
+                        height: 48px * root.scale;
                         background: Theme.subtle;
                         border-radius: Theme.control-radius * root.scale;
                         HorizontalLayout {
-                            padding: 8px * root.scale;
+                            padding: 4px * root.scale;
                             spacing: 2px * root.scale;
                             SegmentButton {
                                 text: "Harian";
                                 active: root.report-period == 0;
+                                compact: true;
                                 scale: root.scale;
                                 clicked => { root.set-report-period(0); }
                             }
                             SegmentButton {
                                 text: "Mingguan";
                                 active: root.report-period == 1;
+                                compact: true;
                                 scale: root.scale;
                                 clicked => { root.set-report-period(1); }
                             }
                             SegmentButton {
                                 text: "Bulanan";
                                 active: root.report-period == 2;
+                                compact: true;
                                 scale: root.scale;
                                 clicked => { root.set-report-period(2); }
                             }
                             SegmentButton {
                                 text: "Custom";
                                 active: root.report-period == 3;
+                                compact: true;
                                 scale: root.scale;
                                 clicked => { root.set-report-period(3); }
                             }
@@ -1115,14 +1119,14 @@ export component MainWindow inherits Window {
                         }
                         ReportFilterRow {
                             name: IconName.chart;
-                            label: root.report-category-label;
+                            label: root.report-income-category-label;
                             accent: Theme.primary-dark;
                             scale: root.scale;
                             clicked => { root.open-report-filter(1); }
                         }
                         ReportFilterRow {
                             name: IconName.file;
-                            label: root.report-category-label;
+                            label: root.report-expense-category-label;
                             accent: Theme.orange-ink;
                             scale: root.scale;
                             clicked => { root.open-report-filter(2); }
@@ -1190,6 +1194,18 @@ export component MainWindow inherits Window {
                                 Rectangle {
                                     horizontal-stretch: 1;
                                     Rectangle {
+                                        y: 15px * root.scale;
+                                        width: 100%;
+                                        height: 1px;
+                                        background: Theme.line;
+                                    }
+                                    Rectangle {
+                                        y: 95px * root.scale;
+                                        width: 100%;
+                                        height: 1px;
+                                        background: Theme.line;
+                                    }
+                                    Rectangle {
                                         y: parent.height - 25px * root.scale;
                                         width: 100%;
                                         height: 1px;
@@ -1240,7 +1256,7 @@ export component MainWindow inherits Window {
                     }
 
                     if !root.report-empty : Rectangle {
-                        height: 104px * root.scale;
+                        height: 64px * root.scale;
                         background: Theme.card;
                         border-width: 1px;
                         border-color: Theme.line;
@@ -1579,7 +1595,6 @@ export component MainWindow inherits Window {
 
             Flickable {
                 vertical-stretch: 1;
-                content-height: 836px * root.scale;
                 VerticalLayout {
                     alignment: start;
                     spacing: 16px * root.scale;
@@ -1589,15 +1604,16 @@ export component MainWindow inherits Window {
                     padding-right: Theme.page-padding * root.scale;
 
                     Rectangle {
-                        height: 76px * root.scale;
+                        height: 48px * root.scale;
                         border-radius: 14px * root.scale;
                         background: root.tx-accent-soft;
                         HorizontalLayout {
                             cross-axis-alignment: center;
-                            spacing: 6px * root.scale;
-                            padding: 8px * root.scale;
+                            spacing: 4px * root.scale;
+                            padding: 4px * root.scale;
                             SegmentButton {
                                 scale: root.scale;
+                                compact: true;
                                 accent: root.tx-accent;
                                 text: "Pengeluaran";
                                 active: !root.form-is-income;
@@ -1608,6 +1624,7 @@ export component MainWindow inherits Window {
                             }
                             SegmentButton {
                                 scale: root.scale;
+                                compact: true;
                                 accent: root.tx-accent;
                                 text: "Pemasukan";
                                 active: root.form-is-income;

@@ -31,7 +31,8 @@ pub struct ReportFilter {
     pub from: NaiveDate,
     pub to: NaiveDate,
     pub wallet_id: Option<i64>,
-    pub category_id: Option<i64>,
+    pub income_category_id: Option<i64>,
+    pub expense_category_id: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -165,12 +166,19 @@ fn filtered_rows(repo: &Repository, filter: &ReportFilter) -> Result<Vec<RawRow>
          FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
          WHERE t.occurred_on >= ?1 AND t.occurred_on <= ?2
            AND t.kind IN ('income', 'expense')
-           AND (?3 IS NULL OR t.wallet_id = ?3)
-           AND (?4 IS NULL OR t.category_id = ?4)
-         ORDER BY t.occurred_on, t.id",
+            AND (?3 IS NULL OR t.wallet_id = ?3)
+            AND (?4 IS NULL OR t.kind != 'income' OR t.category_id = ?4)
+            AND (?5 IS NULL OR t.kind != 'expense' OR t.category_id = ?5)
+          ORDER BY t.occurred_on, t.id",
     )?;
     let rows = stmt.query_map(
-        params![from, to, filter.wallet_id, filter.category_id],
+        params![
+            from,
+            to,
+            filter.wallet_id,
+            filter.income_category_id,
+            filter.expense_category_id
+        ],
         |row| {
             let kind = Kind::parse(&row.get::<_, String>(0)?)
                 .ok_or_else(|| rusqlite::Error::InvalidQuery)?;
@@ -285,14 +293,21 @@ pub fn export_csv(repo: &Repository, filter: &ReportFilter) -> Result<String> {
          FROM transactions t LEFT JOIN categories c ON c.id = t.category_id
          WHERE t.occurred_on >= ?1 AND t.occurred_on <= ?2
            AND t.kind IN ('income', 'expense')
-           AND (?3 IS NULL OR t.wallet_id = ?3)
-           AND (?4 IS NULL OR t.category_id = ?4)
-         ORDER BY t.occurred_on, t.id",
+            AND (?3 IS NULL OR t.wallet_id = ?3)
+            AND (?4 IS NULL OR t.kind != 'income' OR t.category_id = ?4)
+            AND (?5 IS NULL OR t.kind != 'expense' OR t.category_id = ?5)
+          ORDER BY t.occurred_on, t.id",
     )?;
     let from = filter.from.format("%Y-%m-%d").to_string();
     let to = filter.to.format("%Y-%m-%d").to_string();
     let rows = stmt.query_map(
-        params![from, to, filter.wallet_id, filter.category_id],
+        params![
+            from,
+            to,
+            filter.wallet_id,
+            filter.income_category_id,
+            filter.expense_category_id
+        ],
         |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -378,7 +393,8 @@ mod tests {
             from: DAY,
             to: DAY,
             wallet_id: None,
-            category_id: None,
+            income_category_id: None,
+            expense_category_id: None,
         }
     }
 
@@ -491,20 +507,66 @@ mod tests {
     fn wallet_and_category_filters_are_applied() {
         let repo = fixture();
         let mut filtered = filter(Period::Daily);
-        filtered.category_id = Some(
+        filtered.expense_category_id = Some(
             repo.find_category("Makan & Minum", CategoryKind::Expense)
                 .unwrap()
                 .unwrap()
                 .id,
         );
         let report = build_report(&repo, &filtered).unwrap();
-        assert_eq!(report.income, 0);
+        assert_eq!(report.income, 500_000);
         assert_eq!(report.expense, 25_000);
-        assert_eq!(report.count, 1);
+        assert_eq!(report.count, 2);
 
         let mut filtered = filter(Period::Daily);
         filtered.wallet_id = Some(999);
         assert_eq!(build_report(&repo, &filtered).unwrap().count, 0);
+    }
+
+    #[test]
+    fn income_and_expense_category_filters_are_independent() {
+        let repo = fixture();
+        let sales: i64 = repo
+            .connection()
+            .query_row(
+                "SELECT category_id FROM transactions WHERE kind = 'income' LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let food: i64 = repo
+            .connection()
+            .query_row(
+                "SELECT category_id FROM transactions WHERE kind = 'expense' AND amount = 25000 LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+
+        let mut income_only = filter(Period::Daily);
+        income_only.income_category_id = Some(sales);
+        let report = build_report(&repo, &income_only).unwrap();
+        assert_eq!(report.income, 500_000);
+        assert_eq!(report.expense, 60_000);
+        assert_eq!(report.count, 4);
+
+        let mut expense_only = filter(Period::Daily);
+        expense_only.expense_category_id = Some(food);
+        let report = build_report(&repo, &expense_only).unwrap();
+        assert_eq!(report.income, 500_000);
+        assert_eq!(report.expense, 25_000);
+        assert_eq!(report.count, 2);
+
+        let mut both = filter(Period::Daily);
+        both.income_category_id = Some(sales);
+        both.expense_category_id = Some(food);
+        let report = build_report(&repo, &both).unwrap();
+        assert_eq!(report.income, 500_000);
+        assert_eq!(report.expense, 25_000);
+        assert_eq!(report.count, 2);
+        let csv = export_csv(&repo, &both).unwrap();
+        assert!(csv.contains("2026-12-20,25000,pengeluaran,Makan & Minum,\"Kopi, pagi\"\n"));
+        assert!(!csv.contains("Transportasi"));
     }
 
     #[test]
