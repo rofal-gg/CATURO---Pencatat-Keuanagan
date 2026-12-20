@@ -54,6 +54,7 @@ pub struct Report {
     pub net: i64,
     pub count: usize,
     pub categories: Vec<CategoryTotal>,
+    pub income_categories: Vec<CategoryTotal>,
     pub flow: Vec<FlowPoint>,
 }
 
@@ -110,7 +111,7 @@ pub fn shifted_anchor(period: Period, anchor: NaiveDate, delta: i32) -> NaiveDat
 
 pub fn period_label(period: Period, from: NaiveDate, to: NaiveDate) -> String {
     match period {
-        Period::Daily => format!("Hari ini — {}", long_date(from)),
+        Period::Daily => long_date(from),
         Period::Weekly if from.month() == to.month() && from.year() == to.year() => {
             format!(
                 "{}–{} {} {}",
@@ -190,34 +191,43 @@ fn filtered_rows(repo: &Repository, filter: &ReportFilter) -> Result<Vec<RawRow>
     Ok(result)
 }
 
+fn sorted_totals(totals: HashMap<String, i64>) -> Vec<CategoryTotal> {
+    let mut result: Vec<CategoryTotal> = totals
+        .into_iter()
+        .map(|(name, amount)| CategoryTotal { name, amount })
+        .collect();
+    result.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.name.cmp(&b.name)));
+    result
+}
+
 pub fn build_report(repo: &Repository, filter: &ReportFilter) -> Result<Report> {
     let rows = filtered_rows(repo, filter)?;
     let mut income = 0_i64;
     let mut expense = 0_i64;
     let mut by_category: HashMap<String, i64> = HashMap::new();
+    let mut by_income_category: HashMap<String, i64> = HashMap::new();
     let mut by_day: HashMap<NaiveDate, (i64, i64)> = HashMap::new();
     for row in &rows {
         let entry = by_day.entry(row.occurred_on).or_insert((0, 0));
         if row.kind == Kind::Income {
             income += row.amount;
             entry.0 += row.amount;
+            *by_income_category.entry(row.category.clone()).or_insert(0) += row.amount;
         } else {
             expense += row.amount;
             entry.1 += row.amount;
             *by_category.entry(row.category.clone()).or_insert(0) += row.amount;
         }
     }
-    let mut categories: Vec<CategoryTotal> = by_category
-        .into_iter()
-        .map(|(name, amount)| CategoryTotal { name, amount })
-        .collect();
-    categories.sort_by(|a, b| b.amount.cmp(&a.amount).then_with(|| a.name.cmp(&b.name)));
+    let categories = sorted_totals(by_category);
+    let income_categories = sorted_totals(by_income_category);
     Ok(Report {
         income,
         expense,
         net: income - expense,
         count: rows.len(),
         categories,
+        income_categories,
         flow: flow_points(filter, &by_day),
     })
 }
@@ -398,6 +408,13 @@ mod tests {
     }
 
     #[test]
+    fn daily_label_shows_the_actual_date() {
+        let label = period_label(Period::Daily, DAY, DAY);
+        assert_eq!(label, "Minggu, 20 Desember 2026");
+        assert!(!label.contains("Hari ini"));
+    }
+
+    #[test]
     fn shifting_anchor_keeps_period_boundaries() {
         assert_eq!(
             shifted_anchor(Period::Daily, DAY, 1),
@@ -441,6 +458,13 @@ mod tests {
                     amount: 15_000
                 },
             ]
+        );
+        assert_eq!(
+            report.income_categories,
+            vec![CategoryTotal {
+                name: "Penjualan".to_string(),
+                amount: 500_000
+            }]
         );
         assert_eq!(report.flow.len(), 1);
         assert_eq!(report.flow[0].income, 500_000);
@@ -504,6 +528,7 @@ mod tests {
         assert_eq!(report.expense, 0);
         assert_eq!(report.net, 0);
         assert!(report.categories.is_empty());
+        assert!(report.income_categories.is_empty());
         assert!(
             report
                 .flow
