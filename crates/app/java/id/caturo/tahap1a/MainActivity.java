@@ -52,6 +52,19 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    public static void shareReport(String subject, String text) {
+        if (instance == null) {
+            return;
+        }
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        sendIntent.putExtra(Intent.EXTRA_SUBJECT, subject);
+        sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+        Intent chooser = Intent.createChooser(sendIntent, "Bagikan laporan");
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        instance.startActivity(chooser);
+    }
+
     public static void startRecord() {
         if (instance == null) {
             return;

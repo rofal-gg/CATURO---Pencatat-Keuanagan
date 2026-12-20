@@ -3,13 +3,21 @@ slint::include_modules!();
 mod data {
     use std::sync::{Arc, Mutex};
 
+    use std::fs;
+    use std::path::Path;
+
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
     use caturo_core::money::{format_rupiah, parse_amount};
-    use caturo_core::{CategoryKind, Error, Kind, NewTransaction, Repository, Source};
+    use caturo_core::report::{
+        build_report, export_csv, period_label, period_range, shifted_anchor,
+    };
+    use caturo_core::{
+        CategoryKind, Error, Kind, NewTransaction, Period, ReportFilter, Repository, Source,
+    };
     use chrono::{Datelike, Local, NaiveDate};
     use slint::{ModelRc, SharedString, VecModel};
 
-    use super::{Choice, IconName, MainWindow, TxRow};
+    use super::{Choice, IconName, MainWindow, ReportCategory, ReportPoint, TxRow};
 
     const MONTHS: [&str; 12] = [
         "Januari",
@@ -29,16 +37,18 @@ mod data {
     #[derive(Clone)]
     pub struct Controller {
         repo: Arc<Mutex<Repository>>,
+        files_dir: String,
     }
 
     impl Controller {
-        pub fn new(repo: Repository) -> Self {
+        pub fn new(repo: Repository, files_dir: String) -> Self {
             Self {
                 repo: Arc::new(Mutex::new(repo)),
+                files_dir,
             }
         }
 
-        fn today() -> NaiveDate {
+        pub fn today() -> NaiveDate {
             Local::now().date_naive()
         }
 
@@ -153,6 +163,261 @@ mod data {
             Ok((categories, wallets))
         }
 
+        fn report_period(index: i32) -> Period {
+            match index {
+                0 => Period::Daily,
+                1 => Period::Weekly,
+                2 => Period::Monthly,
+                _ => Period::Custom,
+            }
+        }
+
+        fn report_date(window: &MainWindow, target: i32) -> NaiveDate {
+            let (day, month, year) = if target == 1 {
+                (
+                    window.get_report_from_day(),
+                    window.get_report_from_month(),
+                    window.get_report_from_year(),
+                )
+            } else {
+                (
+                    window.get_report_to_day(),
+                    window.get_report_to_month(),
+                    window.get_report_to_year(),
+                )
+            };
+            day.parse::<u32>()
+                .zip(month.parse::<u32>())
+                .zip(year.parse::<i32>())
+                .and_then(|((day, month), year)| NaiveDate::from_ymd_opt(year, month, day))
+                .unwrap_or_else(Self::today)
+        }
+
+        pub fn set_report_date(window: &MainWindow, target: i32, date: NaiveDate) {
+            let day: SharedString = format!("{:02}", date.day()).into();
+            let month: SharedString = format!("{:02}", date.month()).into();
+            let year: SharedString = date.year().to_string().into();
+            if target == 1 {
+                window.set_report_from_day(day);
+                window.set_report_from_month(month);
+                window.set_report_from_year(year);
+            } else {
+                window.set_report_to_day(day);
+                window.set_report_to_month(month);
+                window.set_report_to_year(year);
+            }
+        }
+
+        fn report_filter(&self, window: &MainWindow) -> ReportFilter {
+            let period = Self::report_period(window.get_report_period());
+            let anchor = Self::report_date(window, 2);
+            let from = Self::report_date(window, 1);
+            let (range_from, range_to) = period_range(period, anchor, from, anchor);
+            let wallet_id = window.get_report_wallet_id();
+            let category_id = window.get_report_category_id();
+            ReportFilter {
+                period,
+                from: range_from,
+                to: range_to,
+                wallet_id: if wallet_id < 0 {
+                    None
+                } else {
+                    Some(wallet_id as i64)
+                },
+                category_id: if category_id < 0 {
+                    None
+                } else {
+                    Some(category_id as i64)
+                },
+            }
+        }
+
+        fn short_amount(value: i64) -> String {
+            if value >= 1_000_000 {
+                format!("{}jt", value / 1_000_000)
+            } else if value >= 1_000 {
+                format!("{}rb", value / 1_000)
+            } else {
+                value.to_string()
+            }
+        }
+
+        pub fn refresh_report(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let filter = self.report_filter(window);
+            let report = build_report(&repo, &filter).unwrap_or_default();
+            let mut wallet_choices = vec![Choice {
+                id: -1,
+                name: SharedString::from("Semua"),
+                detail: SharedString::new(),
+            }];
+            if let Ok(wallets) = repo.list_wallets() {
+                for wallet in wallets.into_iter().filter(|wallet| !wallet.archived) {
+                    wallet_choices.push(Choice {
+                        id: wallet.id as i32,
+                        name: SharedString::from(wallet.name),
+                        detail: SharedString::new(),
+                    });
+                }
+            }
+            let mut income_choices = vec![Choice {
+                id: -1,
+                name: SharedString::from("Semua"),
+                detail: SharedString::new(),
+            }];
+            let mut expense_choices = vec![Choice {
+                id: -1,
+                name: SharedString::from("Semua"),
+                detail: SharedString::new(),
+            }];
+            if let Ok(categories) = repo.list_categories(None) {
+                for category in categories {
+                    let choice = Choice {
+                        id: category.id as i32,
+                        name: SharedString::from(category.name),
+                        detail: SharedString::new(),
+                    };
+                    if category.kind == CategoryKind::Income {
+                        income_choices.push(choice);
+                    } else {
+                        expense_choices.push(choice);
+                    }
+                }
+            }
+            drop(repo);
+
+            Self::set_report_date(window, 1, filter.from);
+            Self::set_report_date(window, 2, filter.to);
+            window
+                .set_report_date_label(period_label(filter.period, filter.from, filter.to).into());
+            window.set_report_income_text(format!("+{}", format_rupiah(report.income)).into());
+            window.set_report_expense_text(format!("-{}", format_rupiah(report.expense)).into());
+            window.set_report_net_text(format_rupiah(report.net).into());
+            window.set_report_category_total(format_rupiah(report.expense).into());
+
+            let max_flow = report
+                .flow
+                .iter()
+                .map(|point| point.income.max(point.expense))
+                .max()
+                .unwrap_or(0)
+                .max(1);
+            let points: Vec<ReportPoint> = report
+                .flow
+                .iter()
+                .map(|point| ReportPoint {
+                    label: SharedString::from(point.label.clone()),
+                    income_ratio: point.income as f32 / max_flow as f32,
+                    expense_ratio: point.expense as f32 / max_flow as f32,
+                })
+                .collect();
+            window.set_report_flow_top(Self::short_amount(max_flow).into());
+            window.set_report_flow_middle(Self::short_amount(max_flow / 2).into());
+
+            let max_category = report
+                .categories
+                .iter()
+                .map(|category| category.amount)
+                .max()
+                .unwrap_or(0)
+                .max(1);
+            let categories: Vec<ReportCategory> = report
+                .categories
+                .iter()
+                .map(|category| ReportCategory {
+                    name: SharedString::from(category.name.clone()),
+                    amount: SharedString::from(format_rupiah(category.amount)),
+                    ratio: category.amount as f32 / max_category as f32,
+                })
+                .collect();
+
+            window.set_report_empty(report.count == 0);
+            window.set_report_wallets(ModelRc::new(VecModel::from(wallet_choices)));
+            window.set_report_income_categories(ModelRc::new(VecModel::from(income_choices)));
+            window.set_report_expense_categories(ModelRc::new(VecModel::from(expense_choices)));
+            window.set_report_flow_points(ModelRc::new(VecModel::from(points)));
+            window.set_report_categories(ModelRc::new(VecModel::from(categories)));
+        }
+
+        pub fn set_report_period(&self, window: &MainWindow, index: i32) {
+            window.set_report_period(index);
+            self.refresh_report(window);
+        }
+
+        pub fn select_report_wallet(&self, window: &MainWindow, id: i32) {
+            window.set_report_wallet_id(id);
+            self.refresh_report(window);
+        }
+
+        pub fn select_report_category(&self, window: &MainWindow, id: i32) {
+            window.set_report_category_id(id);
+            self.refresh_report(window);
+        }
+
+        pub fn report_shift(&self, window: &MainWindow, delta: i32) {
+            let period = Self::report_period(window.get_report_period());
+            let anchor = Self::report_date(window, 2);
+            let from = Self::report_date(window, 1);
+            Self::set_report_date(window, 2, shifted_anchor(period, anchor, delta));
+            if period == Period::Custom {
+                Self::set_report_date(window, 1, shifted_anchor(period, from, delta));
+            }
+            self.refresh_report(window);
+        }
+
+        pub fn pick_report_date(&self, window: &MainWindow, target: i32) {
+            window.set_report_date_target(target);
+            let date = Self::report_date(window, target);
+            self.render_calendar(window, date.year(), date.month());
+            window.set_date_sheet_open(true);
+        }
+
+        pub fn export_report_csv(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let filter = self.report_filter(window);
+            let Ok(repo) = self.repo.lock() else {
+                notice(window, "Gagal membuka data");
+                return;
+            };
+            let result = export_csv(&repo, &filter);
+            drop(repo);
+            match result {
+                Ok(text) => {
+                    let path = Path::new(&self.files_dir).join("laporan.csv");
+                    match fs::write(&path, text) {
+                        Ok(()) => notice(window, "Laporan CSV tersimpan"),
+                        Err(_) => notice(window, "Gagal menyimpan CSV"),
+                    }
+                }
+                Err(error) => notice(window, &format!("Gagal menyimpan CSV: {error}")),
+            }
+        }
+
+        pub fn share_report_text(&self, window: &MainWindow) -> String {
+            let filter = self.report_filter(window);
+            let Ok(repo) = self.repo.lock() else {
+                return "Laporan Keuangan Caturo".to_string();
+            };
+            let report = build_report(&repo, &filter).unwrap_or_default();
+            drop(repo);
+            let mut text = format!(
+                "Laporan Keuangan Caturo\n{}\nPemasukan: {}\nPengeluaran: {}\nLaba Bersih: {}\n",
+                period_label(filter.period, filter.from, filter.to),
+                format_rupiah(report.income),
+                format_rupiah(report.expense),
+                format_rupiah(report.net),
+            );
+            for category in report.categories {
+                text.push_str(&format!(
+                    "{}: {}\n",
+                    category.name,
+                    format_rupiah(category.amount)
+                ));
+            }
+            text
+        }
+
         pub fn refresh(&self, window: &MainWindow) {
             let Ok(repo) = self.repo.lock() else {
                 return;
@@ -199,6 +464,8 @@ mod data {
             window.set_all_transactions(ModelRc::new(VecModel::from(all)));
             window.set_categories(ModelRc::new(VecModel::from(categories)));
             window.set_wallets(ModelRc::new(VecModel::from(wallets)));
+            drop(repo);
+            self.refresh_report(window);
         }
 
         pub fn load_categories(&self, window: &MainWindow, income: bool) {
@@ -277,14 +544,26 @@ mod data {
         fn render_calendar(&self, window: &MainWindow, year: i32, month: u32) {
             let today = Self::today();
             let in_current_month = year == today.year() && month == today.month();
+            let target = window.get_report_date_target();
+            let selected_day = if target == 1 || target == 2 {
+                let date = Self::report_date(window, target);
+                if date.year() == year && date.month() == month {
+                    date.day() as i32
+                } else {
+                    0
+                }
+            } else {
+                let (form_year, form_month) = Self::form_year_month(window);
+                if year == form_year && month == form_month {
+                    window.get_form_day().parse::<i32>().unwrap_or(0)
+                } else {
+                    0
+                }
+            };
             window.set_calendar_year(year);
             window.set_calendar_month(month as i32);
             window.set_calendar_title(month_label(year, month).into());
-            window.set_calendar_selected_day(if in_current_month {
-                window.get_form_day().parse::<i32>().unwrap_or(0)
-            } else {
-                0
-            });
+            window.set_calendar_selected_day(selected_day);
             window.set_calendar_today_day(if in_current_month {
                 today.day() as i32
             } else {
@@ -294,6 +573,7 @@ mod data {
         }
 
         pub fn open_date_picker(&self, window: &MainWindow) {
+            window.set_report_date_target(0);
             let (year, month) = Self::form_year_month(window);
             self.render_calendar(window, year, month);
             window.set_date_sheet_open(true);
@@ -311,6 +591,16 @@ mod data {
         pub fn pick_calendar_day(&self, window: &MainWindow, day: i32) {
             let year = window.get_calendar_year();
             let month = window.get_calendar_month();
+            let target = window.get_report_date_target();
+            if target == 1 || target == 2 {
+                let date = NaiveDate::from_ymd_opt(year, month as u32, day as u32)
+                    .unwrap_or_else(Self::today);
+                Self::set_report_date(window, target, date);
+                window.set_report_date_target(0);
+                window.set_date_sheet_open(false);
+                self.refresh_report(window);
+                return;
+            }
             window.set_form_day(format!("{:02}", day).into());
             window.set_form_month(format!("{:02}", month).into());
             window.set_form_year(year.to_string().into());
@@ -672,6 +962,37 @@ mod android_ui {
         java_static_string(app, "filesDir")
     }
 
+    fn share_text(app: &slint::android::AndroidApp, subject: &str, text: &str) {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+            return;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let subject_value = env.new_string(subject)?;
+            let text_value = env.new_string(text)?;
+            let subject_object: &jni::objects::JObject<'_> = &subject_value;
+            let text_object: &jni::objects::JObject<'_> = &text_value;
+            env.call_static_method(
+                class,
+                "shareReport",
+                "(Ljava/lang/String;Ljava/lang/String;)V",
+                &[
+                    jni::objects::JValue::Object(subject_object),
+                    jni::objects::JValue::Object(text_object),
+                ],
+            )
+        })();
+        std::mem::forget(activity);
+        if let Err(error) = result {
+            eprintln!("Gagal membagikan laporan: {error}");
+        }
+    }
+
     fn finish_activity(app: slint::android::AndroidApp) {
         app.clone().run_on_java_main_thread(Box::new(move || {
             let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
@@ -730,11 +1051,14 @@ mod android_ui {
     }
 
     pub fn run(app: slint::android::AndroidApp) {
-        let database = files_dir(&app)
-            .map(|dir| format!("{dir}/caturo.sqlite3"))
-            .unwrap_or_else(|| "caturo.sqlite3".to_string());
+        let directory = files_dir(&app).unwrap_or_default();
+        let database = if directory.is_empty() {
+            "caturo.sqlite3".to_string()
+        } else {
+            format!("{directory}/caturo.sqlite3")
+        };
         let repo = Repository::open(&database).expect("cannot open caturo database");
-        let controller = Controller::new(repo);
+        let controller = Controller::new(repo, directory);
 
         let window = MainWindow::new().unwrap();
         window.set_date_text(device_date(&app).unwrap_or_default().into());
@@ -742,6 +1066,9 @@ mod android_ui {
         let exit_app = app.clone();
         window.on_exit_app(move || finish_activity(exit_app.clone()));
 
+        let today = Controller::today();
+        Controller::set_report_date(&window, 1, today);
+        Controller::set_report_date(&window, 2, today);
         controller.refresh(&window);
 
         let notice = |window: &MainWindow, message: &str| show_notice(window, message);
@@ -902,6 +1229,81 @@ mod android_ui {
                 if let Some(window) = window_weak.upgrade() {
                     controller.refresh(&window);
                     window.set_all_sheet_open(true);
+                }
+            }
+        });
+        window.on_refresh_report({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.refresh_report(&window);
+                }
+            }
+        });
+        window.on_set_report_period({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |index| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.set_report_period(&window, index);
+                }
+            }
+        });
+        window.on_report_shift({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |delta| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.report_shift(&window, delta);
+                }
+            }
+        });
+        window.on_select_report_wallet({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.select_report_wallet(&window, id);
+                }
+            }
+        });
+        window.on_select_report_category({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.select_report_category(&window, id);
+                }
+            }
+        });
+        window.on_pick_report_date({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |target| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.pick_report_date(&window, target);
+                }
+            }
+        });
+        window.on_export_report_csv({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.export_report_csv(&window, &notice);
+                }
+            }
+        });
+        window.on_share_report({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let share_app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    let text = controller.share_report_text(&window);
+                    share_text(&share_app, "Laporan Keuangan Caturo", &text);
+                    show_notice(&window, "Laporan siap dibagikan");
                 }
             }
         });

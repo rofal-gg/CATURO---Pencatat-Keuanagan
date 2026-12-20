@@ -2,7 +2,8 @@ import "fonts/DMSans-variable.ttf";
 import { Theme } from "theme.slint";
 import {
     Button, ButtonTone, Chip, ChipTone, Choice, ChoiceRow, EmptyState,
-    HeaderIconButton, Icon, IconName, NavItem, SectionHeading, TxRow, TxRowView,
+    HeaderIconButton, Icon, IconName, NavItem, ReportCategory, ReportPoint,
+    SectionHeading, TxRow, TxRowView,
 } from "components.slint";
 
 component QuickAction inherits Rectangle {
@@ -206,6 +207,134 @@ component ModeButton inherits Rectangle {
     }
 }
 
+component FilterChip inherits Rectangle {
+    in property <string> text;
+    in property <bool> active: false;
+    in property <color> accent: Theme.primary-fill;
+    in property <float> scale: 1;
+    callback clicked();
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    height: 40px * root.scale;
+    border-width: 1px;
+    border-color: root.active ? root.accent : Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    background: root.active ? root.accent : Theme.card;
+    HorizontalLayout {
+        padding-left: 12px * root.scale;
+        padding-right: 12px * root.scale;
+        Text {
+            text: root.text;
+            font-size: 13px * root.scale;
+            font-weight: 600;
+            color: root.active ? Theme.card : Theme.muted;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ReportFilterRow inherits Rectangle {
+    in property <IconName> name;
+    in property <color> accent: Theme.primary-dark;
+    in property <[Choice]> choices: [];
+    in property <int> selected: -1;
+    in property <float> scale: 1;
+    callback selected-choice(int);
+
+    height: 48px * root.scale;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 8px * root.scale;
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 24px * root.scale;
+            height: 24px * root.scale;
+            Icon {
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                name: root.name;
+                size: 20px * root.scale;
+                tint: root.accent;
+            }
+        }
+        Flickable {
+            horizontal-stretch: 1;
+            vertical-stretch: 0;
+            height: 44px * root.scale;
+            viewport-width: max(self.width, 110px * root.scale + root.choices.length * 110px * root.scale);
+            HorizontalLayout {
+                spacing: 8px * root.scale;
+                FilterChip {
+                    text: "Semua";
+                    active: root.selected < 0;
+                    accent: root.accent;
+                    scale: root.scale;
+                    clicked => { root.selected-choice(-1); }
+                }
+                for choice in root.choices : FilterChip {
+                    text: choice.name;
+                    active: root.selected == choice.id;
+                    accent: root.accent;
+                    scale: root.scale;
+                    clicked => { root.selected-choice(choice.id); }
+                }
+            }
+        }
+    }
+}
+
+component ReportNavButton inherits Rectangle {
+    in property <IconName> name;
+    in property <float> scale: 1;
+    callback clicked();
+
+    width: 44px * root.scale;
+    height: 44px * root.scale;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    background: Theme.card;
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.name;
+        size: 20px * root.scale;
+        tint: Theme.primary-dark;
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ReportValue inherits VerticalLayout {
+    in property <string> label;
+    in property <string> value;
+    in property <color> value-color;
+    in property <float> scale: 1;
+
+    horizontal-stretch: 1;
+    spacing: 4px * root.scale;
+    Text {
+        text: root.label;
+        font-size: 13px * root.scale;
+        color: Theme.muted;
+    }
+    Text {
+        text: root.value;
+        font-size: 20px * root.scale;
+        font-weight: 700;
+        color: root.value-color;
+        wrap: word-wrap;
+    }
+}
 
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
@@ -266,7 +395,39 @@ export component MainWindow inherits Window {
     in-out property <int> calendar-selected-day: 0;
     in-out property <int> calendar-today-day: 0;
 
+    in-out property <int> report-period: 0;
+    in-out property <string> report-date-label: "";
+    in-out property <string> report-from-day: "01";
+    in-out property <string> report-from-month: "12";
+    in-out property <string> report-from-year: "2026";
+    in-out property <string> report-to-day: "20";
+    in-out property <string> report-to-month: "12";
+    in-out property <string> report-to-year: "2026";
+    in-out property <int> report-date-target: 0;
+    in-out property <int> report-wallet-id: -1;
+    in-out property <int> report-category-id: -1;
+    in-out property <[Choice]> report-wallets: [];
+    in-out property <[Choice]> report-income-categories: [];
+    in-out property <[Choice]> report-expense-categories: [];
+    in-out property <[ReportPoint]> report-flow-points: [];
+    in-out property <[ReportCategory]> report-categories: [];
+    in-out property <string> report-income-text: "+Rp 0";
+    in-out property <string> report-expense-text: "-Rp 0";
+    in-out property <string> report-net-text: "Rp 0";
+    in-out property <string> report-category-total: "Rp 0";
+    in-out property <string> report-flow-top: "0";
+    in-out property <string> report-flow-middle: "0";
+    in-out property <bool> report-empty: true;
+
     callback request-refresh();
+    callback refresh-report();
+    callback set-report-period(int);
+    callback report-shift(int);
+    callback select-report-wallet(int);
+    callback select-report-category(int);
+    callback pick-report-date(int);
+    callback export-report-csv();
+    callback share-report();
     callback open-form();
     callback close-form();
     callback amount-edited(string);
@@ -764,7 +925,374 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if root.active-tab != 0 : EmptyState {
+            if root.active-tab == 1 : EmptyState {
+                vertical-stretch: 0;
+                alignment: start;
+                padding-top: 32px * root.scale;
+                scale: root.scale;
+                name: root.tab-icon;
+                title: "Segera hadir";
+                description: "Konten tab ini akan hadir di tahap berikutnya.";
+            }
+            if root.active-tab == 2 : Flickable {
+                content-height: (root.report-empty ? 900px : 1600px) * root.scale;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 16px * root.scale;
+                    padding-left: Theme.page-padding * root.scale;
+                    padding-right: Theme.page-padding * root.scale;
+                    padding-bottom: 100px * root.scale;
+
+                    Rectangle {
+                        height: 76px * root.scale;
+                        background: Theme.subtle;
+                        border-radius: Theme.control-radius * root.scale;
+                        HorizontalLayout {
+                            padding: 8px * root.scale;
+                            spacing: 2px * root.scale;
+                            SegmentButton {
+                                text: "Harian";
+                                active: root.report-period == 0;
+                                scale: root.scale;
+                                clicked => { root.set-report-period(0); }
+                            }
+                            SegmentButton {
+                                text: "Mingguan";
+                                active: root.report-period == 1;
+                                scale: root.scale;
+                                clicked => { root.set-report-period(1); }
+                            }
+                            SegmentButton {
+                                text: "Bulanan";
+                                active: root.report-period == 2;
+                                scale: root.scale;
+                                clicked => { root.set-report-period(2); }
+                            }
+                            SegmentButton {
+                                text: "Custom";
+                                active: root.report-period == 3;
+                                scale: root.scale;
+                                clicked => { root.set-report-period(3); }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        height: 56px * root.scale;
+                        spacing: 8px * root.scale;
+                        ReportNavButton {
+                            name: IconName.back;
+                            scale: root.scale;
+                            clicked => { root.report-shift(-1); }
+                        }
+                        Text {
+                            text: root.report-date-label;
+                            font-size: 15px * root.scale;
+                            font-weight: 600;
+                            color: Theme.text;
+                            horizontal-stretch: 1;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        ReportNavButton {
+                            name: IconName.chevron;
+                            scale: root.scale;
+                            clicked => { root.report-shift(1); }
+                        }
+                    }
+
+                    if root.report-period == 3 : VerticalLayout {
+                        spacing: 8px * root.scale;
+                        DateField {
+                            text: "Dari  " + root.report-from-day + "/" + root.report-from-month + "/" + root.report-from-year;
+                            scale: root.scale;
+                            accent: Theme.primary-dark;
+                            clicked => { root.pick-report-date(1); }
+                        }
+                        DateField {
+                            text: "Sampai  " + root.report-to-day + "/" + root.report-to-month + "/" + root.report-to-year;
+                            scale: root.scale;
+                            accent: Theme.primary-dark;
+                            clicked => { root.pick-report-date(2); }
+                        }
+                    }
+
+                    VerticalLayout {
+                        spacing: 8px * root.scale;
+                        ReportFilterRow {
+                            name: IconName.wallet;
+                            accent: Theme.primary-fill;
+                            choices: root.report-wallets;
+                            selected: root.report-wallet-id;
+                            scale: root.scale;
+                            selected-choice(id) => { root.select-report-wallet(id); }
+                        }
+                        ReportFilterRow {
+                            name: IconName.chart;
+                            accent: Theme.primary-dark;
+                            choices: root.report-income-categories;
+                            selected: root.report-category-id;
+                            scale: root.scale;
+                            selected-choice(id) => { root.select-report-category(id); }
+                        }
+                        ReportFilterRow {
+                            name: IconName.file;
+                            accent: Theme.orange-ink;
+                            choices: root.report-expense-categories;
+                            selected: root.report-category-id;
+                            scale: root.scale;
+                            selected-choice(id) => { root.select-report-category(id); }
+                        }
+                    }
+
+                    if root.report-empty : Rectangle {
+                        height: 240px * root.scale;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: Theme.card-radius * root.scale;
+                        EmptyState {
+                            scale: root.scale;
+                            alignment: center;
+                            spacing: 12px * root.scale;
+                            padding-top: 28px * root.scale;
+                            padding-bottom: 28px * root.scale;
+                            name: IconName.chart;
+                            title: "Belum ada data untuk periode ini";
+                            description: "Coba pilih periode lain atau mulai mencatat transaksi baru.";
+                        }
+                    }
+
+                    if !root.report-empty : Rectangle {
+                        height: 320px * root.scale;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: Theme.card-radius * root.scale;
+                        VerticalLayout {
+                            padding: 16px * root.scale;
+                            spacing: 12px * root.scale;
+                            Text {
+                                text: "Tren Alur Kas (Pemasukan vs Pengeluaran)";
+                                font-size: 18px * root.scale;
+                                font-weight: 600;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                            HorizontalLayout {
+                                height: 200px * root.scale;
+                                spacing: 8px * root.scale;
+                                VerticalLayout {
+                                    width: 40px * root.scale;
+                                    horizontal-stretch: 0;
+                                    alignment: space-between;
+                                    padding-bottom: 24px * root.scale;
+                                    Text {
+                                        text: root.report-flow-top;
+                                        font-size: 12px * root.scale;
+                                        color: Theme.muted;
+                                    }
+                                    Text {
+                                        text: root.report-flow-middle;
+                                        font-size: 12px * root.scale;
+                                        color: Theme.muted;
+                                    }
+                                    Text {
+                                        text: "0";
+                                        font-size: 12px * root.scale;
+                                        color: Theme.muted;
+                                    }
+                                }
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    Rectangle {
+                                        y: parent.height - 25px * root.scale;
+                                        width: 100%;
+                                        height: 1px;
+                                        background: Theme.line;
+                                    }
+                                    HorizontalLayout {
+                                        y: 0;
+                                        height: 100%;
+                                        spacing: 4px * root.scale;
+                                        for point in root.report-flow-points : Rectangle {
+                                            horizontal-stretch: 1;
+                                            VerticalLayout {
+                                                alignment: end;
+                                                HorizontalLayout {
+                                                    cross-axis-alignment: end;
+                                                    alignment: center;
+                                                    spacing: 3px * root.scale;
+                                                    Rectangle {
+                                                        width: 12px * root.scale;
+                                                        height: point.income-ratio * 160px * root.scale;
+                                                        horizontal-stretch: 0;
+                                                        vertical-stretch: 0;
+                                                        border-radius: 3px * root.scale;
+                                                        background: Theme.primary;
+                                                    }
+                                                    Rectangle {
+                                                        width: 12px * root.scale;
+                                                        height: point.expense-ratio * 160px * root.scale;
+                                                        horizontal-stretch: 0;
+                                                        vertical-stretch: 0;
+                                                        border-radius: 3px * root.scale;
+                                                        background: Theme.orange-ink;
+                                                    }
+                                                }
+                                                Text {
+                                                    height: 22px * root.scale;
+                                                    text: point.label;
+                                                    font-size: 11px * root.scale;
+                                                    color: Theme.muted;
+                                                    horizontal-alignment: center;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if !root.report-empty : Rectangle {
+                        height: 140px * root.scale;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: Theme.card-radius * root.scale;
+                        HorizontalLayout {
+                            padding: 12px * root.scale;
+                            spacing: 8px * root.scale;
+                            ReportValue {
+                                label: "Pemasukan";
+                                value: root.report-income-text;
+                                value-color: Theme.primary-dark;
+                                scale: root.scale;
+                            }
+                            Rectangle {
+                                width: 1px;
+                                horizontal-stretch: 0;
+                                background: Theme.line;
+                            }
+                            ReportValue {
+                                label: "Pengeluaran";
+                                value: root.report-expense-text;
+                                value-color: Theme.orange-ink;
+                                scale: root.scale;
+                            }
+                            Rectangle {
+                                width: 1px;
+                                horizontal-stretch: 0;
+                                background: Theme.line;
+                            }
+                            ReportValue {
+                                label: "Laba Bersih";
+                                value: root.report-net-text;
+                                value-color: Theme.text;
+                                scale: root.scale;
+                            }
+                        }
+                    }
+
+                    if !root.report-empty : Rectangle {
+                        height: (104px + root.report-categories.length * 52px) * root.scale;
+                        background: Theme.card;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: Theme.card-radius * root.scale;
+                        VerticalLayout {
+                            padding: 16px * root.scale;
+                            spacing: 12px * root.scale;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 16px * root.scale;
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    spacing: 2px * root.scale;
+                                    Text {
+                                        text: "RINGKASAN KATEGORI";
+                                        font-size: 13px * root.scale;
+                                        font-weight: 600;
+                                        letter-spacing: 0.78px * root.scale;
+                                        color: Theme.muted;
+                                    }
+                                    Text {
+                                        text: "Pengeluaran per Kategori";
+                                        font-size: 18px * root.scale;
+                                        font-weight: 600;
+                                        color: Theme.text;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                                Chip {
+                                    scale: root.scale;
+                                    text: root.report-category-total;
+                                    tone: ChipTone.orange;
+                                }
+                            }
+                            for category in root.report-categories : VerticalLayout {
+                                horizontal-stretch: 1;
+                                vertical-stretch: 0;
+                                spacing: 4px * root.scale;
+                                HorizontalLayout {
+                                    cross-axis-alignment: center;
+                                    Text {
+                                        text: category.name;
+                                        font-size: 13px * root.scale;
+                                        color: Theme.text;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    Text {
+                                        text: category.amount;
+                                        font-size: 13px * root.scale;
+                                        font-weight: 700;
+                                        color: Theme.orange-ink;
+                                        horizontal-stretch: 0;
+                                    }
+                                }
+                                Rectangle {
+                                    height: 8px * root.scale;
+                                    vertical-stretch: 0;
+                                    border-radius: 4px * root.scale;
+                                    background: Theme.subtle;
+                                    Rectangle {
+                                        x: 0;
+                                        y: 0;
+                                        width: category.ratio * parent.width;
+                                        height: 100%;
+                                        border-radius: 4px * root.scale;
+                                        background: Theme.orange-ink;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        height: 52px * root.scale;
+                        spacing: 8px * root.scale;
+                        Button {
+                            text: "Ekspor CSV";
+                            tone: ButtonTone.secondary;
+                            scale: root.scale;
+                            horizontal-stretch: 1;
+                            clicked => { root.export-report-csv(); }
+                        }
+                        Button {
+                            text: "Bagikan Laporan";
+                            tone: ButtonTone.primary;
+                            scale: root.scale;
+                            horizontal-stretch: 1;
+                            clicked => { root.share-report(); }
+                        }
+                    }
+                }
+            }
+            if root.active-tab == 3 : EmptyState {
                 vertical-stretch: 0;
                 alignment: start;
                 padding-top: 32px * root.scale;
@@ -846,7 +1374,7 @@ export component MainWindow inherits Window {
                         name: IconName.chart;
                         label: "Laporan";
                         active: root.active-tab == 2;
-                        clicked => { root.active-tab = 2; }
+                        clicked => { root.active-tab = 2; root.request-refresh(); }
                     }
                     NavItem {
                         width: root.nav-item-width;

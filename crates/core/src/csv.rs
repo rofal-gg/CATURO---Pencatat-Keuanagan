@@ -73,12 +73,12 @@ pub fn import_csv(repo: &Repository, text: &str) -> Result<CsvPreview> {
 fn parse_csv(text: &str) -> Result<(CsvPreview, Vec<ParsedRow>)> {
     let mut lines = text.lines();
     let header = lines.next().unwrap_or_default();
-    let header_fields: Vec<&str> = header.split(',').map(str::trim).collect();
+    let header_fields = split_csv_line(header);
     if header_fields.len() != HEADER.len()
         || header_fields
             .iter()
             .zip(HEADER)
-            .any(|(found, expected)| !found.eq_ignore_ascii_case(expected))
+            .any(|(found, expected)| !found.trim().eq_ignore_ascii_case(expected))
     {
         return Err(Error::InvalidTransaction("csv header"));
     }
@@ -123,33 +123,63 @@ fn parse_csv(text: &str) -> Result<(CsvPreview, Vec<ParsedRow>)> {
     Ok((preview, rows))
 }
 
+fn split_csv_line(line: &str) -> Vec<String> {
+    let mut fields = Vec::new();
+    let mut current = String::new();
+    let mut in_quotes = false;
+    let mut chars = line.chars().peekable();
+    while let Some(ch) = chars.next() {
+        if in_quotes {
+            if ch == '"' {
+                if chars.peek() == Some(&'"') {
+                    chars.next();
+                    current.push('"');
+                } else {
+                    in_quotes = false;
+                }
+            } else {
+                current.push(ch);
+            }
+        } else if ch == '"' {
+            in_quotes = true;
+        } else if ch == ',' {
+            fields.push(std::mem::take(&mut current));
+        } else {
+            current.push(ch);
+        }
+    }
+    fields.push(current);
+    fields
+}
+
 fn parse_row(line: &str) -> std::result::Result<ParsedRow, String> {
-    let fields: Vec<&str> = line.split(',').map(str::trim).collect();
+    let fields = split_csv_line(line);
     if fields.len() != HEADER.len() {
         return Err("jumlah kolom harus 5".to_string());
     }
-    let occurred_on = NaiveDate::parse_from_str(fields[0], "%Y-%m-%d")
+    let values: Vec<&str> = fields.iter().map(|value| value.trim()).collect();
+    let occurred_on = NaiveDate::parse_from_str(values[0], "%Y-%m-%d")
         .map_err(|_| "tanggal tidak valid".to_string())?;
-    let amount = parse_amount(fields[1]).ok_or_else(|| "nominal tidak valid".to_string())?;
+    let amount = parse_amount(values[1]).ok_or_else(|| "nominal tidak valid".to_string())?;
     if amount <= 0 {
         return Err("nominal harus positif".to_string());
     }
-    let kind = match fields[2].to_lowercase().as_str() {
+    let kind = match values[2].to_lowercase().as_str() {
         "income" | "pemasukan" | "masuk" => Kind::Income,
         "expense" | "pengeluaran" | "keluar" => Kind::Expense,
         _ => return Err("jenis tidak valid".to_string()),
     };
-    let category = if fields[3].is_empty() {
+    let category = if values[3].is_empty() {
         "Lain-lain".to_string()
     } else {
-        fields[3].to_string()
+        values[3].to_string()
     };
     Ok(ParsedRow {
         occurred_on,
         amount,
         kind,
         category,
-        note: fields[4].to_string(),
+        note: values[4].to_string(),
     })
 }
 
@@ -242,6 +272,25 @@ mod tests {
             Err(Error::TooManyRows(5001))
         ));
         assert!(repo.list_transactions().unwrap().is_empty());
+    }
+
+    #[test]
+    fn quoted_fields_keep_commas_and_escaped_quotes() {
+        let text = format!(
+            "{HEADER_LINE}\n2026-01-01,15000,expense,\"Makan, Minum\",\"Kopi \"\"hitam\"\"\"\n"
+        );
+        let repo = Repository::in_memory().unwrap();
+        import_csv(&repo, &text).unwrap();
+        let transaction = repo.list_transactions().unwrap().remove(0);
+        assert_eq!(transaction.note, "Kopi \"hitam\"");
+        assert_eq!(
+            repo.list_categories(None)
+                .unwrap()
+                .into_iter()
+                .find(|category| category.id == transaction.category_id.unwrap())
+                .map(|category| category.name),
+            Some("Lain-lain".to_string())
+        );
     }
 
     #[test]
