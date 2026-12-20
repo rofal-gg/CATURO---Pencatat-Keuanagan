@@ -128,7 +128,7 @@ pub fn period_label(period: Period, from: NaiveDate, to: NaiveDate) -> String {
 
 pub fn long_date(date: NaiveDate) -> String {
     format!(
-        "{} — {} {} {}",
+        "{}, {} {} {}",
         WEEKDAYS[date.weekday().num_days_from_sunday() as usize],
         date.day(),
         MONTHS[(date.month() - 1) as usize],
