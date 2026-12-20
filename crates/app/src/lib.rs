@@ -980,19 +980,38 @@ mod data {
         grouped
     }
 
-    const CALC_MIN: [f64; 11] = [
-        0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 18.0, 40.0, 0.0, 5_000.0,
-    ];
+    const CALC_MIN: [f64; 11] = [0.0, 1.0, 1.0, 0.0, 0.0, 0.0, 1.0, 18.0, 40.0, 0.0, 5_000.0];
     const CALC_MAX: [f64; 11] = [
-        2_000_000.0, 20.0, 20.0, 100_000_000.0, 10_000_000.0, 20.0, 40.0, 80.0, 100.0, 5.0,
+        2_000_000.0,
+        20.0,
+        20.0,
+        100_000_000.0,
+        10_000_000.0,
+        20.0,
+        40.0,
+        80.0,
+        100.0,
+        5.0,
         100_000.0,
     ];
     const CALC_DEFAULT: [f64; 11] = [
-        150_000.0, 3.0, 5.0, 5_000_000.0, 1_000_000.0, 8.0, 10.0, 30.0, 75.0, 1.0, 30_000.0,
+        150_000.0,
+        3.0,
+        5.0,
+        5_000_000.0,
+        1_000_000.0,
+        8.0,
+        10.0,
+        30.0,
+        75.0,
+        1.0,
+        30_000.0,
     ];
 
     fn calc_index(index: i32) -> usize {
-        usize::try_from(index).unwrap_or_default().min(CALC_MIN.len() - 1)
+        usize::try_from(index)
+            .unwrap_or_default()
+            .min(CALC_MIN.len() - 1)
     }
 
     fn bounded_calc_value(index: i32, value: f64) -> f64 {
@@ -1032,7 +1051,11 @@ mod data {
             .unwrap_or(CALC_DEFAULT[calc_index(index)])
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
     fn write_calc_field(window: &MainWindow, index: i32, value: f64, update_slider: bool) {
         let value = bounded_calc_value(index, value);
         let text = SharedString::from(calc_text(index, value));
@@ -1121,7 +1144,10 @@ mod data {
                 .collect::<String>()
                 .replace(',', ".")
         } else {
-            text.chars().filter(|ch| ch.is_ascii_digit()).take(12).collect()
+            text.chars()
+                .filter(|ch| ch.is_ascii_digit())
+                .take(12)
+                .collect()
         };
         let parsed = cleaned
             .parse::<f64>()
@@ -1135,9 +1161,15 @@ mod data {
         window.set_calc_calculated(false);
     }
 
-    #[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_precision_loss,
+        clippy::cast_sign_loss
+    )]
     pub fn run_calculator(window: &MainWindow) {
-        let values: Vec<f64> = (0..11).map(|index| read_calc_value(window, index)).collect();
+        let values: Vec<f64> = (0..11)
+            .map(|index| read_calc_value(window, index))
+            .collect();
         let rows: Vec<CalcResult> = match window.get_calc_kind() {
             0 => {
                 let result = subscriptions(SubscriptionInput::new(

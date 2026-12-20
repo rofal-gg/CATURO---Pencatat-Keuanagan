@@ -171,7 +171,11 @@ fn clamp_float(value: f64, (min, max): (f64, f64)) -> f64 {
     }
 }
 
-#[allow(clippy::cast_possible_truncation, clippy::cast_precision_loss, clippy::cast_sign_loss)]
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_precision_loss,
+    clippy::cast_sign_loss
+)]
 fn round_i64(value: f64) -> i64 {
     if value.is_finite() {
         value.round() as i64
