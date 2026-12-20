@@ -213,6 +213,7 @@ export component MainWindow inherits Window {
     forward-focus: back-scope;
 
     in-out property <string> date-text: "";
+    in-out property <string> header-greeting: "Halo, Rofal";
     in-out property <int> active-tab: 0;
     in-out property <string> notice-text: "";
     callback exit-app();
@@ -288,7 +289,7 @@ export component MainWindow inherits Window {
     out property <length> bottom-inset: root.safe-area-insets.bottom;
     out property <length> nav-height: Theme.nav-height * root.scale + root.bottom-inset;
     out property <length> nav-item-width: (root.width - 16px * root.scale) / 5;
-    out property <length> header-height: (16px + 64px + 8px + 44px + 8px) * root.scale + root.top-inset;
+    out property <length> header-height: (16px + 44px + 4px + 20px + 8px) * root.scale + root.top-inset;
     out property <length> heading-height: (root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px) * root.scale;
     out property <length> all-sheet-height: min(root.height * 0.86, max(root.has-transactions ? 250px : 330px, 168px + root.all-transactions.length * 65px) * root.scale + root.bottom-inset);
     out property <length> category-sheet-height: min(root.height * 0.86, max(280px, 116px + root.categories.length * 70px) * root.scale + root.bottom-inset);
@@ -369,35 +370,21 @@ export component MainWindow inherits Window {
                 padding-bottom: 8px * root.scale;
                 padding-left: Theme.page-padding * root.scale;
                 padding-right: Theme.page-padding * root.scale;
-                spacing: 8px * root.scale;
+                spacing: 4px * root.scale;
 
-                VerticalLayout {
-                    height: 64px * root.scale;
-                    spacing: 2px * root.scale;
-                    Text {
-                        text: "RUANG USAHA";
-                        font-size: 13px * root.scale;
-                        font-weight: 600;
-                        letter-spacing: 0.78px * root.scale;
-                        color: Theme.primary-dark;
-                    }
-                    Text {
-                        text: "percobaan";
-                        font-size: 18px * root.scale;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
-                    Text {
-                        text: root.date-text == "" ? " " : root.date-text;
-                        font-size: 13px * root.scale;
-                        color: Theme.muted;
-                    }
-                }
                 HorizontalLayout {
                     cross-axis-alignment: center;
                     height: 44px * root.scale;
-                    spacing: 4px * root.scale;
-                    Rectangle { horizontal-stretch: 1; }
+                    spacing: 6px * root.scale;
+                    Text {
+                        text: root.header-greeting;
+                        font-size: 22px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        horizontal-stretch: 1;
+                        overflow: elide;
+                        vertical-alignment: center;
+                    }
                     HeaderIconButton {
                         scale: root.scale;
                         name: IconName.sync;
@@ -419,6 +406,11 @@ export component MainWindow inherits Window {
                         name: IconName.settings;
                         clicked => { root.show-notice("Pengaturan — Segera hadir"); }
                     }
+                }
+                Text {
+                    text: root.date-text == "" ? " " : root.date-text;
+                    font-size: 13px * root.scale;
+                    color: Theme.muted;
                 }
             }
         }
