@@ -929,8 +929,9 @@ mod data {
     }
 
     impl Controller {
-        fn manage_icon_for(name: &str) -> IconName {
+        fn manage_icon_for(name: &str, wallet: bool) -> IconName {
             match name {
+                "wallet" => IconName::Wallet,
                 "card" => IconName::Card,
                 "receipt" => IconName::Receipt,
                 "file" => IconName::File,
@@ -940,7 +941,13 @@ mod data {
                 "chart" => IconName::Chart,
                 "star" => IconName::Star,
                 "transfer" => IconName::Transfer,
-                _ => IconName::Wallet,
+                _ => {
+                    if wallet {
+                        IconName::Wallet
+                    } else {
+                        IconName::Card
+                    }
+                }
             }
         }
 
@@ -1090,7 +1097,7 @@ mod data {
                         value: SharedString::from(format_rupiah(balance)),
                         meta: SharedString::new(),
                         ratio: 0.0,
-                        icon: Self::manage_icon_for(&wallet.icon),
+                        icon: Self::manage_icon_for(&wallet.icon, true),
                     });
                 }
             }
@@ -1120,7 +1127,7 @@ mod data {
                         value: SharedString::new(),
                         meta: SharedString::new(),
                         ratio: 0.0,
-                        icon: Self::manage_icon_for(&category.icon),
+                        icon: Self::manage_icon_for(&category.icon, false),
                     });
                 }
             }
@@ -1366,6 +1373,7 @@ mod data {
                 3 => {
                     window.set_manage_eyebrow(SharedString::from("URUTAN"));
                     window.set_manage_title(SharedString::from("Urutan Dompet"));
+                    drop(repo);
                     self.render_wallets(window);
                 }
                 4 => {
