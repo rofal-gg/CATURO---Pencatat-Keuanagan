@@ -932,7 +932,9 @@ mod data {
         fn manage_icon_for(name: &str) -> IconName {
             match name {
                 "card" => IconName::Card,
-                "receipt" | "file" => IconName::Receipt,
+                "receipt" => IconName::Receipt,
+                "file" => IconName::File,
+                "sliders" => IconName::Sliders,
                 "repeat" => IconName::Repeat,
                 "clock" => IconName::Clock,
                 "chart" => IconName::Chart,
@@ -1028,7 +1030,10 @@ mod data {
 
         pub fn settings_back(&self, window: &MainWindow) {
             let page = window.get_settings_page();
-            if page > 1 {
+            if page == 2 {
+                window.set_manage_savings_filter(0);
+                window.set_settings_page(1);
+            } else if page > 2 {
                 self.open_manage(window, 2);
             } else {
                 self.close_settings(window);
@@ -1074,7 +1079,7 @@ mod data {
                         value: SharedString::from(format_rupiah(balance)),
                         meta: SharedString::new(),
                         ratio: 0.0,
-                        icon: Self::manage_icon_for("wallet"),
+                        icon: Self::manage_icon_for(&wallet.icon),
                     });
                 }
             }
@@ -1104,7 +1109,7 @@ mod data {
                         value: SharedString::new(),
                         meta: SharedString::new(),
                         ratio: 0.0,
-                        icon: Self::manage_icon_for("sliders"),
+                        icon: Self::manage_icon_for(&category.icon),
                     });
                 }
             }

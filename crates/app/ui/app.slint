@@ -854,6 +854,37 @@ component ManageReorderRow inherits Rectangle {
     }
 }
 
+component ManageIconButton inherits Rectangle {
+    in property <float> scale: 1;
+    in property <IconName> icon: IconName.wallet;
+    in property <bool> active: false;
+    callback clicked();
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    width: 48px * root.scale;
+    height: 48px * root.scale;
+    border-radius: 12px * root.scale;
+    background: root.active ? Theme.primary-soft : Theme.field;
+    border-width: root.active ? 2px : 1px;
+    border-color: root.active ? Theme.primary : Theme.line;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            alignment: center;
+            Icon {
+                name: root.icon;
+                size: 22px * root.scale;
+                tint: root.active ? Theme.primary-dark : Theme.icon-muted;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
     background: Theme.bg;
@@ -1145,7 +1176,10 @@ export component MainWindow inherits Window {
                         root.manage-picker-open = false;
                     } else if (root.manage-sheet-open) {
                         root.manage-sheet-open = false;
-                    } else if (root.settings-open && root.settings-page > 1) {
+                    } else if (root.settings-open && root.settings-page == 2) {
+                        root.manage-savings-filter = 0;
+                        root.settings-page = 1;
+                    } else if (root.settings-open && root.settings-page > 2) {
                         root.manage-savings-filter = 0;
                         root.open-manage(2);
                     } else if (root.settings-open) {
@@ -3964,14 +3998,14 @@ export component MainWindow inherits Window {
                         }
                         Text { text: "Ikon Dompet"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
                         HorizontalLayout {
+                            cross-axis-alignment: center;
                             spacing: 6px * root.scale;
-                            for i in 6 : ManagePill {
-                                scale: root.scale;
-                                horizontal-stretch: 1;
-                                text: ["Dompet", "Kartu", "Nota", "Ulang", "File", "Jam"][i];
-                                active: root.manage-icon-index == i;
-                                clicked => { root.manage-icon-index = i; }
-                            }
+                            ManageIconButton { scale: root.scale; icon: IconName.wallet; active: root.manage-icon-index == 0; clicked => { root.manage-icon-index = 0; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.card; active: root.manage-icon-index == 1; clicked => { root.manage-icon-index = 1; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.receipt; active: root.manage-icon-index == 2; clicked => { root.manage-icon-index = 2; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.repeat; active: root.manage-icon-index == 3; clicked => { root.manage-icon-index = 3; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.file; active: root.manage-icon-index == 4; clicked => { root.manage-icon-index = 4; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.clock; active: root.manage-icon-index == 5; clicked => { root.manage-icon-index = 5; } }
                         }
                         Text { text: "Warna Aksen"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
                         HorizontalLayout {
@@ -4008,14 +4042,14 @@ export component MainWindow inherits Window {
                         }
                         Text { text: "Ikon Kategori"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
                         HorizontalLayout {
+                            cross-axis-alignment: center;
                             spacing: 6px * root.scale;
-                            for i in 6 : ManagePill {
-                                scale: root.scale;
-                                horizontal-stretch: 1;
-                                text: ["Kartu", "Atur", "Nota", "Dompet", "Ulang", "Transfer"][i];
-                                active: root.manage-icon-index == i;
-                                clicked => { root.manage-icon-index = i; }
-                            }
+                            ManageIconButton { scale: root.scale; icon: IconName.card; active: root.manage-icon-index == 0; clicked => { root.manage-icon-index = 0; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.sliders; active: root.manage-icon-index == 1; clicked => { root.manage-icon-index = 1; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.file; active: root.manage-icon-index == 2; clicked => { root.manage-icon-index = 2; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.wallet; active: root.manage-icon-index == 3; clicked => { root.manage-icon-index = 3; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.repeat; active: root.manage-icon-index == 4; clicked => { root.manage-icon-index = 4; } }
+                            ManageIconButton { scale: root.scale; icon: IconName.transfer; active: root.manage-icon-index == 5; clicked => { root.manage-icon-index = 5; } }
                         }
                         Text { text: "Warna Aksen"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
                         HorizontalLayout {
