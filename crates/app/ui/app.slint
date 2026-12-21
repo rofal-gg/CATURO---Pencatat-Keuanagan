@@ -412,6 +412,7 @@ component CalculatorField inherits Rectangle {
     in property <string> min-label;
     in property <string> max-label;
     in property <float> scale: 1;
+    in property <bool> allow-decimal: false;
     callback edited(string);
     callback changed(float);
 
@@ -448,7 +449,7 @@ component CalculatorField inherits Rectangle {
                     horizontal-stretch: 1;
                     min-width: 0px;
                     text <=> root.value;
-                    input-type: decimal;
+                    input-type: root.allow-decimal ? InputType.decimal : InputType.number;
                     font-size: 16px * root.scale;
                     color: Theme.text;
                     horizontal-alignment: right;
@@ -2906,6 +2907,7 @@ export component MainWindow inherits Window {
                     }
                     if root.calc-kind == 3 : CalculatorField {
                         scale: root.scale;
+                        allow-decimal: true;
                         label: "BUNGKUS ROKOK PER HARI";
                         value <=> root.calc-value-9;
                         slider-value <=> root.calc-slider-9;
