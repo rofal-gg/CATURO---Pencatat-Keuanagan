@@ -1156,6 +1156,37 @@ export component MainWindow inherits Window {
 
     property <bool> back-guard: false;
 
+    changed manage-sheet-open => {
+        if (!root.manage-sheet-open) { back-scope.focus(); }
+    }
+    changed manage-picker-open => {
+        if (!root.manage-picker-open) { back-scope.focus(); }
+    }
+    changed settings-open => {
+        if (!root.settings-open) { back-scope.focus(); }
+    }
+    changed form-open => {
+        if (!root.form-open) { back-scope.focus(); }
+    }
+    changed all-sheet-open => {
+        if (!root.all-sheet-open) { back-scope.focus(); }
+    }
+    changed category-sheet-open => {
+        if (!root.category-sheet-open) { back-scope.focus(); }
+    }
+    changed wallet-sheet-open => {
+        if (!root.wallet-sheet-open) { back-scope.focus(); }
+    }
+    changed date-sheet-open => {
+        if (!root.date-sheet-open) { back-scope.focus(); }
+    }
+    changed calc-sheet-open => {
+        if (!root.calc-sheet-open) { back-scope.focus(); }
+    }
+    changed report-filter-sheet-open => {
+        if (!root.report-filter-sheet-open) { back-scope.focus(); }
+    }
+
     back-timer := Timer {
         interval: 320ms;
         triggered => {

@@ -1898,8 +1898,11 @@ mod data {
                         };
                         let (opening, sort_order, is_default) = if let Some(wallet) = wallet {
                             let current = wallet_balance(&repo, wallet.id).unwrap_or(0);
+                            let delta = current
+                                .checked_sub(wallet.opening_balance)
+                                .ok_or(Error::InvalidAmount)?;
                             (
-                                amount - (current - wallet.opening_balance),
+                                amount.checked_sub(delta).ok_or(Error::InvalidAmount)?,
                                 wallet.sort_order,
                                 wallet.is_default,
                             )

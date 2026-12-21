@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use rusqlite::params;
 
-use crate::{Repository, Result};
+use crate::{Error, Repository, Result};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cashflow {
@@ -29,7 +29,7 @@ pub fn wallet_balance(repo: &Repository, wallet_id: i64) -> Result<i64> {
         params![wallet_id],
         |row| row.get(0),
     )?;
-    Ok(opening + delta)
+    opening.checked_add(delta).ok_or(Error::InvalidAmount)
 }
 
 pub fn total_balance(repo: &Repository) -> Result<i64> {
@@ -49,7 +49,7 @@ pub fn total_balance(repo: &Repository) -> Result<i64> {
         [],
         |row| row.get(0),
     )?;
-    Ok(openings + deltas)
+    openings.checked_add(deltas).ok_or(Error::InvalidAmount)
 }
 
 pub fn cashflow(
@@ -75,7 +75,7 @@ pub fn cashflow(
     Ok(Cashflow {
         income,
         expense,
-        net: income - expense,
+        net: income.checked_sub(expense).ok_or(Error::InvalidAmount)?,
     })
 }
 

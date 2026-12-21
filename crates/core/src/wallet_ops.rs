@@ -13,7 +13,7 @@ pub fn adjust_wallet_balance(
     on: NaiveDate,
 ) -> Result<i64> {
     let current = wallet_balance(repo, wallet_id)?;
-    let delta = target - current;
+    let delta = target.checked_sub(current).ok_or(Error::InvalidAmount)?;
     if delta == 0 {
         return Ok(0);
     }
@@ -117,6 +117,25 @@ mod tests {
             -60_000
         );
         assert_eq!(wallet_balance(&repo, main).unwrap(), 40_000);
+    }
+
+    #[test]
+    fn adjustment_overflow_returns_error_without_panic() {
+        let repo = Repository::in_memory().unwrap();
+        let wallet = repo
+            .insert_wallet(&NewWallet {
+                name: "Batas".into(),
+                icon: String::new(),
+                color: String::new(),
+                opening_balance: i64::MAX,
+                sort_order: 0,
+                is_default: true,
+            })
+            .unwrap();
+        let day = NaiveDate::from_ymd_opt(2026, 12, 21).unwrap();
+        let result = adjust_wallet_balance(&repo, wallet, -2, "", day);
+        assert!(matches!(result, Err(Error::InvalidAmount)));
+        assert!(repo.list_transactions().unwrap().is_empty());
     }
 
     #[test]
