@@ -202,6 +202,19 @@ mod tests {
     }
 
     #[test]
+    fn input_fields_are_clamped_for_display_labels() {
+        let input = SubscriptionInput::new(9_000_000, 99, 99);
+        assert_eq!(input.monthly, 2_000_000);
+        assert_eq!(input.count, 20);
+        assert_eq!(input.years, 20);
+        let compound = CompoundInput::new(-1, -1, -1.0, -1);
+        assert_eq!(compound.initial, 0);
+        assert_eq!(compound.monthly, 0);
+        assert_eq!(compound.annual_rate, 0.0);
+        assert_eq!(compound.years, 1);
+    }
+
+    #[test]
     fn subscription_clamps_out_of_range_inputs() {
         let low = subscriptions(SubscriptionInput::new(-1, 0, -5));
         assert_eq!(low.monthly_total, 0);

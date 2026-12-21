@@ -1136,8 +1136,8 @@ mod data {
         window.set_calc_sheet_open(true);
     }
 
-    pub fn calc_text_edited(window: &MainWindow, index: i32, text: &str) {
-        let cleaned: String = if index == 9 {
+    fn clean_calc_text(index: i32, text: &str) -> String {
+        if index == 9 {
             text.chars()
                 .filter(|ch| ch.is_ascii_digit() || *ch == '.' || *ch == ',')
                 .take(12)
@@ -1148,12 +1148,19 @@ mod data {
                 .filter(|ch| ch.is_ascii_digit())
                 .take(12)
                 .collect()
-        };
+        }
+    }
+
+    pub fn calc_text_edited(window: &MainWindow, index: i32, text: &str) {
+        let cleaned = clean_calc_text(index, text);
+        window.set_calc_calculated(false);
+        if cleaned.is_empty() {
+            return;
+        }
         let parsed = cleaned
             .parse::<f64>()
             .unwrap_or(CALC_DEFAULT[calc_index(index)]);
         write_calc_field(window, index, parsed, true);
-        window.set_calc_calculated(false);
     }
 
     pub fn calc_slider_changed(window: &MainWindow, index: i32, value: f32) {
@@ -1172,11 +1179,12 @@ mod data {
             .collect();
         let rows: Vec<CalcResult> = match window.get_calc_kind() {
             0 => {
-                let result = subscriptions(SubscriptionInput::new(
+                let input = SubscriptionInput::new(
                     values[0].round() as i64,
                     values[1].round() as i32,
                     values[2].round() as i32,
-                ));
+                );
+                let result = subscriptions(input);
                 vec![
                     CalcResult {
                         label: "Biaya per Bulan".into(),
@@ -1187,7 +1195,7 @@ mod data {
                         value: format_rupiah(result.annual).into(),
                     },
                     CalcResult {
-                        label: format!("Total {} Tahun", values[2].round() as i32).into(),
+                        label: format!("Total {} Tahun", input.years).into(),
                         value: format_rupiah(result.lifetime).into(),
                     },
                 ]
@@ -1257,6 +1265,19 @@ mod data {
             }
             _ => Vec::new(),
         };
+        let longest = rows
+            .iter()
+            .map(|row| row.value.as_str().len())
+            .max()
+            .unwrap_or(0);
+        let font_scale = if longest > 18 {
+            0.8
+        } else if longest > 16 {
+            0.9
+        } else {
+            1.0
+        };
+        window.set_calc_result_font_scale(font_scale);
         window.set_calc_results(ModelRc::new(VecModel::from(rows)));
         window.set_calc_calculated(true);
     }
@@ -1315,6 +1336,15 @@ mod data {
             assert_eq!(bounded_calc_value(9, f64::NAN), 1.0);
             assert_eq!(calc_text(0, 150_000.0), "150000");
             assert_eq!(calc_text(9, 0.5), "0.5");
+        }
+
+        #[test]
+        fn calculator_text_input_keeps_empty_and_normalizes_packs() {
+            assert_eq!(clean_calc_text(0, ""), "");
+            assert_eq!(clean_calc_text(0, "abc12!x"), "12");
+            assert_eq!(clean_calc_text(5, "8,5"), "85");
+            assert_eq!(clean_calc_text(9, "1,5"), "1.5");
+            assert_eq!(clean_calc_text(9, "0"), "0");
         }
     }
 }

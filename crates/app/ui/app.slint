@@ -453,7 +453,10 @@ component CalculatorField inherits Rectangle {
                     color: Theme.text;
                     horizontal-alignment: right;
                     vertical-alignment: center;
-                    edited => { root.edited(self.text); }
+                    edited => {
+                        root.edited(self.text);
+                        self.set-selection-offsets(1000000, 1000000);
+                    }
                 }
                 if root.suffix != "" : Text {
                     text: root.suffix;
@@ -543,7 +546,7 @@ component CalculatorCard inherits Rectangle {
     in property <float> scale: 1;
     callback clicked();
 
-    horizontal-stretch: 1;
+    horizontal-stretch: 0;
     min-height: 184px * root.scale;
     background: Theme.card;
     border-width: 1px;
@@ -689,6 +692,7 @@ export component MainWindow inherits Window {
     in-out property <bool> calc-sheet-open: false;
     in-out property <bool> calc-calculated: false;
     in-out property <[CalcResult]> calc-results: [];
+    in-out property <float> calc-result-font-scale: 1;
     in-out property <string> calc-value-0: "150000";
     in-out property <string> calc-value-1: "3";
     in-out property <string> calc-value-2: "5";
@@ -749,6 +753,7 @@ export component MainWindow inherits Window {
     out property <length> bottom-inset: root.safe-area-insets.bottom;
     out property <length> nav-height: Theme.nav-height * root.scale + root.bottom-inset;
     out property <length> nav-item-width: (root.width - 16px * root.scale) / 5;
+    out property <length> calc-card-width: (root.width - 40px * root.scale) / 2;
     out property <length> header-height: (16px + 44px + 4px + 20px + 8px) * root.scale + root.top-inset;
     out property <length> heading-height: (root.active-tab == 0 || root.active-tab == 1 ? 72px : 104px) * root.scale;
     out property <length> all-sheet-height: min(root.height * 0.86, max(root.has-transactions ? 250px : 330px, 168px + root.all-transactions.length * 65px) * root.scale + root.bottom-inset);
@@ -758,7 +763,7 @@ export component MainWindow inherits Window {
     out property <length> calendar-sheet-height: min(root.height * 0.9, 480px * root.scale + root.bottom-inset);
     out property <length> report-filter-sheet-height: min(root.height * 0.86, (140px + root.report-filter-choices.length * 64px) * root.scale + root.bottom-inset);
     out property <length> calc-sheet-height: min(root.height * 0.92,
-        ((root.calc-kind == 1 ? 680px :
+        ((root.calc-kind == 1 ? 760px :
             root.calc-kind == 2 ? 440px :
             root.calc-kind == 3 ? 460px : 560px) +
             (root.calc-calculated ? (root.calc-kind == 3 ? 210px : 160px) : 0px) + 24px)
@@ -1593,6 +1598,7 @@ export component MainWindow inherits Window {
             }
             if root.active-tab == 3 : Flickable {
                 VerticalLayout {
+                    width: root.width;
                     alignment: start;
                     spacing: 16px * root.scale;
                     padding-left: Theme.page-padding * root.scale;
@@ -1676,6 +1682,7 @@ export component MainWindow inherits Window {
                             spacing: 8px * root.scale;
                             CalculatorCard {
                                 scale: root.scale;
+                                width: root.calc-card-width;
                                 name: IconName.repeat;
                                 title: "Jebakan Langganan";
                                 subtitle: "Langganan bulanan → total tahunan";
@@ -1685,6 +1692,7 @@ export component MainWindow inherits Window {
                             }
                             CalculatorCard {
                                 scale: root.scale;
+                                width: root.calc-card-width;
                                 name: IconName.chart;
                                 title: "Bunga Majemuk";
                                 subtitle: "Mulai investasi lebih awal → pensiun kaya";
@@ -1697,6 +1705,7 @@ export component MainWindow inherits Window {
                             spacing: 8px * root.scale;
                             CalculatorCard {
                                 scale: root.scale;
+                                width: root.calc-card-width;
                                 name: IconName.clock;
                                 title: "Realita Usia";
                                 subtitle: "Berapa persen hidupmu sudah terpakai";
@@ -1706,6 +1715,7 @@ export component MainWindow inherits Window {
                             }
                             CalculatorCard {
                                 scale: root.scale;
+                                width: root.calc-card-width;
                                 name: IconName.flame;
                                 title: "Biaya Rokok";
                                 subtitle: "Bungkus/hari → uang + umur hilang";
@@ -2937,7 +2947,7 @@ export component MainWindow inherits Window {
                                     spacing: 16px * root.scale;
                                     Text {
                                         text: result.label;
-                                        font-size: 13px * root.scale;
+                                        font-size: 13px * root.scale * root.calc-result-font-scale;
                                         color: Theme.text;
                                         wrap: no-wrap;
                                         overflow: elide;
@@ -2945,7 +2955,7 @@ export component MainWindow inherits Window {
                                     Rectangle { horizontal-stretch: 1; }
                                     Text {
                                         text: result.value;
-                                        font-size: 15px * root.scale;
+                                        font-size: 15px * root.scale * root.calc-result-font-scale;
                                         font-weight: 700;
                                         color: Theme.primary-dark;
                                         horizontal-alignment: right;
