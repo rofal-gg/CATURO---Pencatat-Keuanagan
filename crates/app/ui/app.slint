@@ -1655,6 +1655,8 @@ export component MainWindow inherits Window {
                             Button {
                                 text: "Pilih Kategoriku Sendiri";
                                 scale: root.scale;
+                                show-icon: true;
+                                icon-name: IconName.sliders;
                                 clicked => {
                                     root.active-tab = 2;
                                     root.request-refresh();
