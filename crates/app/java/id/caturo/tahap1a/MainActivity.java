@@ -34,6 +34,10 @@ public class MainActivity extends NativeActivity {
 
     public native void onSttStatus(String message);
 
+    public native void onVoiceUtterance(String text);
+
+    public native void onVoiceAudio(String path, String filesDir);
+
     public native void onCsvSelected(String path);
 
     public native void onBackupSelected(String path);
@@ -58,6 +62,20 @@ public class MainActivity extends NativeActivity {
         if (instance != null) {
             MicRecorder.requestPermission(instance);
         }
+    }
+
+    public static boolean micPermissionGranted() {
+        return instance != null && MicRecorder.hasPermission(instance);
+    }
+
+    public static void openAppSettings() {
+        if (instance == null) {
+            return;
+        }
+        Intent settings = new Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS);
+        settings.setData(android.net.Uri.parse("package:" + instance.getPackageName()));
+        settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        instance.startActivity(settings);
     }
 
     public static void pickCsv() {
@@ -125,6 +143,17 @@ public class MainActivity extends NativeActivity {
             final String audio = testAudio;
             getWindow().getDecorView().postDelayed(
                     () -> onAudioReady(audio, getFilesDir().getAbsolutePath()), 2000);
+        }
+        String testVoice = getIntent().getStringExtra("caturo_test_voice");
+        if (testVoice != null && !testVoice.isEmpty()) {
+            final String utterance = testVoice;
+            getWindow().getDecorView().postDelayed(() -> onVoiceUtterance(utterance), 3000);
+        }
+        String testVoiceAudio = getIntent().getStringExtra("caturo_test_voice_audio");
+        if (testVoiceAudio != null && !testVoiceAudio.isEmpty()) {
+            final String audio = testVoiceAudio;
+            getWindow().getDecorView().postDelayed(
+                    () -> onVoiceAudio(audio, getFilesDir().getAbsolutePath()), 2500);
         }
         String testCsv = getIntent().getStringExtra("caturo_test_csv");
         if (testCsv != null && !testCsv.isEmpty()) {

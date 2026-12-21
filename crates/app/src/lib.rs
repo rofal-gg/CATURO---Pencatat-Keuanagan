@@ -7,6 +7,16 @@ mod data {
     use std::fs;
     use std::path::Path;
 
+    use ai::SpeechToText;
+    #[cfg(feature = "stt")]
+    fn voice_engine() -> ai::WhisperSpeechToText {
+        ai::WhisperSpeechToText
+    }
+    #[cfg(not(feature = "stt"))]
+    fn voice_engine() -> ai::MockSpeechToText {
+        ai::MockSpeechToText
+    }
+
     use caturo_core::backup::{export_backup, import_backup};
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
     use caturo_core::budget::{BudgetStatus, budget_status};
@@ -19,6 +29,7 @@ mod data {
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
     };
+    use caturo_core::utterance::parse_utterance;
     use caturo_core::wallet_ops::{adjust_wallet_balance, transfer_between_wallets};
     use caturo_core::{
         CategoryKind, Error, Kind, NewBudget, NewCategory, NewRecurring, NewSavingsGoal,
@@ -26,7 +37,7 @@ mod data {
         Source,
     };
     use chrono::{Datelike, Local, NaiveDate};
-    use slint::{Model, ModelRc, SharedString, VecModel};
+    use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
     use super::{
         CalcResult, Choice, IconName, MainWindow, ManageItem, ReportCategory, ReportPoint, TxRow,
@@ -53,6 +64,7 @@ mod data {
         files_dir: String,
         pending_csv: Arc<Mutex<Option<String>>>,
         biometric_available: Arc<AtomicBool>,
+        voice_running: Arc<AtomicBool>,
     }
 
     impl Controller {
@@ -62,6 +74,7 @@ mod data {
                 files_dir,
                 pending_csv: Arc::new(Mutex::new(None)),
                 biometric_available: Arc::new(AtomicBool::new(false)),
+                voice_running: Arc::new(AtomicBool::new(false)),
             }
         }
 
@@ -730,6 +743,9 @@ mod data {
         }
 
         pub fn open_form(&self, window: &MainWindow) {
+            window.set_form_mode(0);
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
             window.set_form_editing(false);
             window.set_form_edit_id(0);
             window.set_today_pressed(false);
@@ -740,6 +756,164 @@ mod data {
             self.load_categories(window, false);
             self.load_wallets(window);
             window.set_form_open(true);
+        }
+
+        pub fn open_voice(&self, window: &MainWindow) {
+            self.open_form(window);
+            window.set_form_mode(1);
+            window.set_voice_stage(0);
+            window.set_voice_status("".into());
+            window.set_voice_detail("".into());
+            window.set_voice_transcript("".into());
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
+        }
+
+        pub fn voice_mode(&self, window: &MainWindow, mode: i32) {
+            match mode {
+                1 => self.open_voice(window),
+                0 => {
+                    window.set_voice_listening(false);
+                    window.set_voice_busy(false);
+                    window.set_voice_stage(0);
+                    window.set_form_mode(0);
+                }
+                _ => {}
+            }
+        }
+
+        pub fn begin_listening(&self, window: &MainWindow) {
+            if self.voice_running.load(Ordering::SeqCst) {
+                return;
+            }
+            window.set_voice_listening(true);
+            window.set_voice_busy(false);
+            window.set_voice_stage(1);
+            window.set_voice_status("Mendengarkan...".into());
+            window.set_voice_detail("Ucapkan barang atau kegiatan, lalu nominal uangnya.".into());
+        }
+
+        pub fn voice_permission(&self, window: &MainWindow, granted: bool) {
+            if granted {
+                window.set_voice_stage(0);
+                window.set_voice_status("".into());
+                window.set_voice_detail("".into());
+                return;
+            }
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
+            window.set_voice_stage(3);
+            window.set_voice_status("Izin mikrofon ditolak".into());
+            window.set_voice_detail(
+                "Aktifkan izin mikrofon di Pengaturan Android, lalu coba lagi. Atau isi transaksi secara manual."
+                    .into(),
+            );
+        }
+
+        pub fn voice_failure(&self, window: &MainWindow, status: &str, detail: &str) {
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
+            window.set_voice_stage(4);
+            window.set_voice_status(status.into());
+            let message: String = detail.chars().take(160).collect();
+            window.set_voice_detail(message.into());
+        }
+
+        pub fn voice_draft_fields(text: &str) -> (bool, String, String, String) {
+            let draft = parse_utterance(text);
+            let raw = draft
+                .amount
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "0".to_string());
+            (
+                draft.kind == Kind::Income,
+                format_amount_input(&raw),
+                draft.category,
+                draft.note,
+            )
+        }
+
+        pub fn apply_voice_draft(
+            &self,
+            window: &MainWindow,
+            text: &str,
+            notice: fn(&MainWindow, &str),
+        ) {
+            let (income, amount, category, note) = Self::voice_draft_fields(text);
+            window.set_form_is_income(income);
+            self.load_categories(window, income);
+            let mut category_id = -1;
+            for choice in window.get_categories().iter() {
+                if choice.name == SharedString::from(category.as_str()) {
+                    category_id = choice.id;
+                    break;
+                }
+            }
+            window.set_form_category_id(category_id);
+            window.set_form_category_label(
+                if category_id >= 0 {
+                    category.as_str()
+                } else {
+                    "Pilih kategori"
+                }
+                .into(),
+            );
+            set_amount(window, &amount);
+            window.set_form_note(note.into());
+            Self::set_today(window);
+            window.set_voice_transcript(text.into());
+            window.set_voice_busy(false);
+            window.set_voice_listening(false);
+            window.set_voice_stage(0);
+            window.set_form_mode(0);
+            window.set_form_open(true);
+            if text.trim().is_empty() {
+                notice(window, "Ucapan kosong. Isi transaksi secara manual.");
+            } else if amount == "0" {
+                notice(
+                    window,
+                    &format!("Ucapan dikenali: {text}. Nominal belum terbaca — lengkapi manual."),
+                );
+            } else {
+                notice(window, &format!("Ucapan dikenali: {text}"));
+            }
+        }
+
+        pub fn transcribe_voice(
+            &self,
+            window: &MainWindow,
+            wav_path: String,
+            files_dir: String,
+            notice: fn(&MainWindow, &str),
+        ) {
+            if self.voice_running.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            window.set_voice_listening(false);
+            window.set_voice_busy(true);
+            window.set_voice_stage(2);
+            window.set_voice_status("Memproses suara...".into());
+            window.set_voice_detail("Mohon tunggu, ucapan sedang dikenali.".into());
+            let model_dir = format!("{files_dir}/stt/model");
+            let controller = self.clone();
+            let weak = window.as_weak();
+            std::thread::spawn(move || {
+                let engine = voice_engine();
+                let result = engine.transcribe(&wav_path, &model_dir, "");
+                let _ = slint::invoke_from_event_loop(move || {
+                    controller.voice_running.store(false, Ordering::SeqCst);
+                    if let Some(window) = weak.upgrade() {
+                        match result {
+                            Ok(transcription) => {
+                                controller.apply_voice_draft(&window, &transcription.text, notice)
+                            }
+                            Err(error) => {
+                                controller.voice_failure(&window, "Gagal mengenali suara", &error)
+                            }
+                        }
+                    }
+                });
+            });
         }
 
         pub fn edit(&self, window: &MainWindow, id: i32) {
@@ -3079,6 +3253,24 @@ mod data {
                 "4 baris dibaca · 3 baris valid · Pemasukan Rp 500.000 · Pengeluaran Rp 25.000"
             );
         }
+
+        #[test]
+        fn voice_draft_prefills_manual_form() {
+            let (income, amount, category, note) =
+                Controller::voice_draft_fields("jual nasi bungkus lima belas ribu");
+            assert!(income);
+            assert_eq!(amount, "15.000");
+            assert_eq!(category, "Penjualan");
+            assert_eq!(note, "Jual nasi bungkus");
+
+            let (income, amount, _, note) = Controller::voice_draft_fields("beli bensin 25rb");
+            assert!(!income);
+            assert_eq!(amount, "25.000");
+            assert_eq!(note, "Beli bensin");
+
+            let (_, amount, _, _) = Controller::voice_draft_fields("beli kopi");
+            assert_eq!(amount, "0");
+        }
     }
 }
 
@@ -3094,6 +3286,34 @@ mod android_ui {
 
     static WINDOW: OnceLock<Mutex<Option<slint::Weak<MainWindow>>>> = OnceLock::new();
     static CONTROLLER: OnceLock<Mutex<Option<Controller>>> = OnceLock::new();
+    static APP: OnceLock<slint::android::AndroidApp> = OnceLock::new();
+
+    fn app_void(method: &str) {
+        if let Some(app) = APP.get() {
+            java_static_void(app, method);
+        }
+    }
+
+    fn toggle_voice_recording(
+        window: &MainWindow,
+        controller: &Controller,
+        app: &slint::android::AndroidApp,
+    ) {
+        if window.get_voice_listening() {
+            java_static_void(app, "stopRecord");
+            return;
+        }
+        if window.get_voice_busy() {
+            return;
+        }
+        if java_static_bool(app, "micPermissionGranted").unwrap_or(false) {
+            controller.begin_listening(window);
+            java_static_void(app, "startRecord");
+        } else {
+            java_static_void(app, "requestMic");
+            show_notice(window, "Meminta izin mikrofon…");
+        }
+    }
 
     fn dispatch(action: impl FnOnce(&MainWindow, &Controller) + Send + 'static) {
         let (Some(weak), Some(controller)) = (
@@ -3261,27 +3481,97 @@ mod android_ui {
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onAudioReady(
-        _env: jni::JNIEnv<'_>,
+        mut env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
-        _path: jni::objects::JString<'_>,
-        _files_dir: jni::objects::JString<'_>,
+        path: jni::objects::JString<'_>,
+        files_dir: jni::objects::JString<'_>,
     ) {
+        let wav_path = env
+            .get_string(&path)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let directory = env
+            .get_string(&files_dir)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if !window.get_form_open() || wav_path.is_empty() {
+                return;
+            }
+            controller.transcribe_voice(window, wav_path, directory, show_notice);
+        });
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onMicPermission(
         _env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
-        _granted: bool,
+        granted: bool,
     ) {
+        dispatch(move |window, controller| {
+            controller.voice_permission(window, granted);
+            if granted && window.get_form_open() && window.get_form_mode() == 1 {
+                controller.begin_listening(window);
+                app_void("startRecord");
+            }
+        });
     }
 
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onSttStatus(
-        _env: jni::JNIEnv<'_>,
+        mut env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
-        _message: jni::objects::JString<'_>,
+        message: jni::objects::JString<'_>,
     ) {
+        let value = env
+            .get_string(&message)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if let Some(reason) = value.strip_prefix("ERROR: ") {
+                controller.voice_failure(window, "Gagal merekam", reason);
+            }
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onVoiceUtterance(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        text: jni::objects::JString<'_>,
+    ) {
+        let value = env
+            .get_string(&text)
+            .map(|string| string.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            controller.open_voice(window);
+            controller.apply_voice_draft(window, &value, show_notice);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onVoiceAudio(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        path: jni::objects::JString<'_>,
+        files_dir: jni::objects::JString<'_>,
+    ) {
+        let wav_path = env
+            .get_string(&path)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let directory = env
+            .get_string(&files_dir)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if wav_path.is_empty() {
+                return;
+            }
+            controller.open_voice(window);
+            controller.transcribe_voice(window, wav_path, directory, show_notice);
+        });
     }
 
     #[unsafe(no_mangle)]
@@ -3371,6 +3661,7 @@ mod android_ui {
         let controller = Controller::new(repo, directory);
 
         let window = MainWindow::new().unwrap();
+        let _ = APP.set(app.clone());
         window.set_date_text(device_date(&app).unwrap_or_default().into());
         controller
             .set_biometric_available(java_static_bool(&app, "biometricAvailable").unwrap_or(false));
@@ -3415,10 +3706,79 @@ mod android_ui {
                 }
             }
         });
-        window.on_close_form({
+        window.on_open_voice({
             let window_weak = window.as_weak();
+            let controller = controller.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
+                    controller.open_voice(&window);
+                }
+            }
+        });
+        window.on_voice_mode({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move |mode| {
+                if let Some(window) = window_weak.upgrade() {
+                    if mode == 2 {
+                        show_notice(&window, "Scan nota — Segera hadir");
+                        return;
+                    }
+                    if mode == 1 && window.get_form_mode() == 1 {
+                        toggle_voice_recording(&window, &controller, &app);
+                        return;
+                    }
+                    controller.voice_mode(&window, mode);
+                }
+            }
+        });
+        window.on_voice_toggle({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    toggle_voice_recording(&window, &controller, &app);
+                }
+            }
+        });
+        window.on_voice_manual({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.voice_mode(&window, 0);
+                }
+            }
+        });
+        window.on_voice_retry({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    if java_static_bool(&app, "micPermissionGranted").unwrap_or(false) {
+                        controller.begin_listening(&window);
+                        java_static_void(&app, "startRecord");
+                    } else {
+                        java_static_void(&app, "requestMic");
+                    }
+                }
+            }
+        });
+        window.on_voice_app_settings({
+            let app = app.clone();
+            move || java_static_void(&app, "openAppSettings")
+        });
+        window.on_close_form({
+            let window_weak = window.as_weak();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    if window.get_voice_listening() {
+                        java_static_void(&app, "stopRecord");
+                    }
                     window.set_form_open(false);
                 }
             }
