@@ -899,6 +899,7 @@ export component MainWindow inherits Window {
 
     in-out property <bool> promo-visible: true;
     in-out property <string> balance-text: "Rp 0";
+    in-out property <float> home-amount-scale: 1;
     in-out property <string> balance-subtitle: "Seluruh dompet";
     in-out property <string> income-text: "+Rp 0";
     in-out property <string> expense-text: "-Rp 0";
@@ -1459,11 +1460,16 @@ export component MainWindow inherits Window {
                                     spacing: 8px * root.scale;
                                     Text {
                                         text: root.balance-hidden ? "Rp ••••••" : root.balance-text;
-                                        font-size: 40px * root.scale;
+                                        font-size: 40px * root.scale * root.home-amount-scale;
                                         font-weight: 700;
                                         color: Theme.card;
                                         horizontal-alignment: left;
                                         vertical-alignment: center;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                        min-width: 0px;
+                                        horizontal-stretch: 0;
+                                        max-width: root.width - 116px * root.scale;
                                     }
                                     Rectangle { horizontal-stretch: 1; }
                                     Rectangle {
@@ -1517,9 +1523,14 @@ export component MainWindow inherits Window {
                                     }
                                     Text {
                                         text: root.income-text;
-                                        font-size: 20px * root.scale;
+                                        font-size: 20px * root.scale * root.home-amount-scale;
                                         font-weight: 700;
                                         color: #d6f5ec;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                        min-width: 0px;
+                                        horizontal-stretch: 0;
+                                        max-width: (root.width - 96px * root.scale) / 2;
                                     }
                                 }
                                 Rectangle {
@@ -1550,9 +1561,14 @@ export component MainWindow inherits Window {
                                     }
                                     Text {
                                         text: root.expense-text;
-                                        font-size: 20px * root.scale;
+                                        font-size: 20px * root.scale * root.home-amount-scale;
                                         font-weight: 700;
                                         color: #ffe1cf;
+                                        wrap: no-wrap;
+                                        overflow: elide;
+                                        min-width: 0px;
+                                        horizontal-stretch: 0;
+                                        max-width: (root.width - 96px * root.scale) / 2;
                                     }
                                 }
                             }

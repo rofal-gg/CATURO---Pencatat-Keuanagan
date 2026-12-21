@@ -1,7 +1,7 @@
 use chrono::NaiveDate;
 use rusqlite::params;
 
-use crate::{Error, Repository, Result};
+use crate::{Repository, Result};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Cashflow {
@@ -17,39 +17,52 @@ pub fn wallet_balance(repo: &Repository, wallet_id: i64) -> Result<i64> {
         params![wallet_id],
         |row| row.get(0),
     )?;
-    let delta: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(CASE
-             WHEN kind = 'income' THEN amount
-             WHEN kind = 'expense' THEN -amount
-             WHEN kind = 'adjustment' THEN amount
-             WHEN kind = 'transfer' AND wallet_id = ?1 THEN -amount
-             WHEN kind = 'transfer' AND to_wallet_id = ?1 THEN amount
-             ELSE 0 END), 0)
-         FROM transactions WHERE wallet_id = ?1 OR to_wallet_id = ?1",
-        params![wallet_id],
-        |row| row.get(0),
+    let mut statement = conn.prepare(
+        "SELECT kind, amount, wallet_id, to_wallet_id FROM transactions
+         WHERE wallet_id = ?1 OR to_wallet_id = ?1",
     )?;
-    opening.checked_add(delta).ok_or(Error::InvalidAmount)
+    let mut delta = 0i64;
+    for row in statement.query_map(params![wallet_id], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)?,
+            row.get::<_, Option<i64>>(2)?,
+            row.get::<_, Option<i64>>(3)?,
+        ))
+    })? {
+        let (kind, amount, source, target) = row?;
+        let contribution = match kind.as_str() {
+            "income" | "adjustment" => amount,
+            "expense" => amount.saturating_neg(),
+            "transfer" if source == Some(wallet_id) => amount.saturating_neg(),
+            "transfer" if target == Some(wallet_id) => amount,
+            _ => 0,
+        };
+        delta = delta.saturating_add(contribution);
+    }
+    Ok(opening.saturating_add(delta))
 }
 
 pub fn total_balance(repo: &Repository) -> Result<i64> {
     let conn = repo.connection();
-    let openings: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(opening_balance), 0) FROM wallets",
-        [],
-        |row| row.get(0),
-    )?;
-    let deltas: i64 = conn.query_row(
-        "SELECT COALESCE(SUM(CASE
-             WHEN kind = 'income' THEN amount
-             WHEN kind = 'expense' THEN -amount
-             WHEN kind = 'adjustment' THEN amount
-             ELSE 0 END), 0)
-         FROM transactions",
-        [],
-        |row| row.get(0),
-    )?;
-    openings.checked_add(deltas).ok_or(Error::InvalidAmount)
+    let mut statement = conn.prepare("SELECT opening_balance FROM wallets")?;
+    let mut total = 0i64;
+    for value in statement.query_map([], |row| row.get::<_, i64>(0))? {
+        total = total.saturating_add(value?);
+    }
+    let mut statement = conn.prepare("SELECT kind, amount FROM transactions")?;
+    for row in statement.query_map([], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })? {
+        let (kind, amount) = row?;
+        let contribution = match kind.as_str() {
+            "income" | "adjustment" => amount,
+            "expense" => amount.saturating_neg(),
+            _ => 0,
+        };
+        total = total.saturating_add(contribution);
+    }
+    Ok(total)
 }
 
 pub fn cashflow(
@@ -63,19 +76,26 @@ pub fn cashflow(
     let to = to
         .map(|date| date.format("%Y-%m-%d").to_string())
         .unwrap_or_else(|| "9999-12-31".to_string());
-    let (income, expense): (i64, i64) = repo.connection().query_row(
-        "SELECT
-             COALESCE(SUM(CASE WHEN kind = 'income' THEN amount ELSE 0 END), 0),
-             COALESCE(SUM(CASE WHEN kind = 'expense' THEN amount ELSE 0 END), 0)
-         FROM transactions
+    let mut statement = repo.connection().prepare(
+        "SELECT kind, amount FROM transactions
          WHERE kind IN ('income', 'expense') AND occurred_on >= ?1 AND occurred_on <= ?2",
-        params![from, to],
-        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
+    let mut income = 0i64;
+    let mut expense = 0i64;
+    for row in statement.query_map(params![from, to], |row| {
+        Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)?))
+    })? {
+        let (kind, amount) = row?;
+        if kind == "income" {
+            income = income.saturating_add(amount);
+        } else {
+            expense = expense.saturating_add(amount);
+        }
+    }
     Ok(Cashflow {
         income,
         expense,
-        net: income.checked_sub(expense).ok_or(Error::InvalidAmount)?,
+        net: income.saturating_sub(expense),
     })
 }
 
@@ -153,6 +173,23 @@ mod tests {
             )
             .unwrap();
         assert_eq!(stored_balance_columns, 0);
+    }
+
+    #[test]
+    fn overflow_saturates_instead_of_panicking() {
+        let repo = Repository::in_memory().unwrap();
+        for name in ["Batas Satu", "Batas Dua"] {
+            repo.insert_wallet(&NewWallet {
+                name: name.into(),
+                icon: String::new(),
+                color: String::new(),
+                opening_balance: i64::MAX,
+                sort_order: 0,
+                is_default: false,
+            })
+            .unwrap();
+        }
+        assert_eq!(total_balance(&repo).unwrap(), i64::MAX);
     }
 
     #[test]

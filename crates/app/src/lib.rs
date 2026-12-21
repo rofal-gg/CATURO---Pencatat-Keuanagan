@@ -12,7 +12,7 @@ mod data {
         AgeInput, CompoundInput, SmokingInput, SubscriptionInput, age, compound, smoking,
         subscriptions,
     };
-    use caturo_core::money::{format_rupiah, parse_amount};
+    use caturo_core::money::{format_rupiah, format_rupiah_compact, parse_amount};
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
     };
@@ -133,7 +133,7 @@ mod data {
                     amount: SharedString::from(format!(
                         "{}{}",
                         sign,
-                        format_rupiah(tx.amount.abs())
+                        format_rupiah_compact(tx.amount.abs())
                     )),
                     income,
                     icon: Self::icon_for(tx.kind, &category),
@@ -548,7 +548,16 @@ mod data {
                 None => ("Tanpa dompet".to_string(), 0),
             };
 
-            window.set_balance_text(format_rupiah(balance).into());
+            let balance_text = format_rupiah_compact(balance);
+            let income_text = format!("+{}", format_rupiah_compact(flow.income));
+            let expense_text = format!("-{}", format_rupiah_compact(flow.expense));
+            let wallet_text = format_rupiah_compact(wallet_amount);
+            let font_scale = [&balance_text, &income_text, &expense_text, &wallet_text]
+                .iter()
+                .map(|value| amount_font_scale(value))
+                .fold(1.0, f32::min);
+            window.set_home_amount_scale(font_scale);
+            window.set_balance_text(balance_text.into());
             window.set_balance_subtitle(
                 format!(
                     "Seluruh dompet • {} {}",
@@ -557,10 +566,10 @@ mod data {
                 )
                 .into(),
             );
-            window.set_income_text(format!("+{}", format_rupiah(flow.income)).into());
-            window.set_expense_text(format!("-{}", format_rupiah(flow.expense)).into());
+            window.set_income_text(income_text.into());
+            window.set_expense_text(expense_text.into());
             window.set_wallet_name(wallet_name.into());
-            window.set_wallet_balance(format_rupiah(wallet_amount).into());
+            window.set_wallet_balance(wallet_text.into());
             window.set_has_transactions(!all.is_empty());
             window.set_recent_transactions(ModelRc::new(VecModel::from(recent)));
             window.set_all_transactions(ModelRc::new(VecModel::from(all)));
@@ -1458,6 +1467,7 @@ mod data {
                         SharedString::from("PENGELUARAN")
                     });
                     window.set_manage_title(SharedString::from("Urutan Kategori"));
+                    drop(repo);
                     self.render_categories(window);
                 }
                 8 => {
