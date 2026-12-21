@@ -41,6 +41,17 @@ export struct CalcResult {
     value: string,
 }
 
+export struct ManageItem {
+    id: int,
+    title: string,
+    subtitle: string,
+    badge: string,
+    value: string,
+    meta: string,
+    ratio: float,
+    icon: IconName,
+}
+
 export component Icon inherits Image {
     in property <IconName> name: IconName.home;
     in property <length> size: 24px;
@@ -384,6 +395,177 @@ export component ChoiceRow inherits Rectangle {
     }
     TouchArea {
         clicked => { root.clicked(); }
+    }
+}
+
+export component ManageRow inherits Rectangle {
+    in property <float> scale: 1;
+    in property <int> id;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge: "";
+    in property <string> value: "";
+    in property <string> meta: "";
+    in property <float> ratio: 0;
+    in property <bool> show-ratio: false;
+    in property <IconName> icon: IconName.wallet;
+    in property <string> primary-label: "Edit";
+    in property <string> secondary-label: "Hapus";
+    callback primary(int);
+    callback secondary(int);
+
+    height: (root.show-ratio ? 126px : 104px) * root.scale;
+    border-radius: Theme.control-radius * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    VerticalLayout {
+        padding: 12px * root.scale;
+        spacing: 6px * root.scale;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 12px * root.scale;
+            Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                width: 40px * root.scale;
+                height: 40px * root.scale;
+                border-radius: 12px * root.scale;
+                background: Theme.primary-soft;
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        cross-axis-alignment: center;
+                        alignment: center;
+                        Icon {
+                            name: root.icon;
+                            size: 20px * root.scale;
+                            tint: Theme.primary-dark;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                vertical-stretch: 0;
+                alignment: center;
+                spacing: 2px * root.scale;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    spacing: 8px * root.scale;
+                    Text {
+                        text: root.title;
+                        font-size: 14px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        wrap: no-wrap;
+                        overflow: elide;
+                        horizontal-stretch: 0;
+                    }
+                    if root.badge != "" : Chip {
+                        scale: root.scale;
+                        text: root.badge;
+                        tone: ChipTone.teal;
+                    }
+                }
+                Text {
+                    text: root.subtitle;
+                    font-size: 12px * root.scale;
+                    color: Theme.muted;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                alignment: center;
+                spacing: 4px * root.scale;
+                if root.value != "" : Text {
+                    text: root.value;
+                    font-size: 14px * root.scale;
+                    font-weight: 700;
+                    color: Theme.text;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    horizontal-alignment: right;
+                }
+                if root.meta != "" : Text {
+                    text: root.meta;
+                    font-size: 11px * root.scale;
+                    color: Theme.muted;
+                    wrap: no-wrap;
+                    overflow: elide;
+                    horizontal-alignment: right;
+                }
+            }
+        }
+        if root.show-ratio : Rectangle {
+            height: 6px * root.scale;
+            border-radius: 3px * root.scale;
+            background: Theme.subtle;
+            Rectangle {
+                width: max(0px, root.ratio * parent.width);
+                height: parent.height;
+                border-radius: parent.border-radius;
+                background: Theme.primary;
+            }
+        }
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            alignment: end;
+            spacing: 8px * root.scale;
+            Rectangle {
+                horizontal-stretch: 1;
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                height: 32px * root.scale;
+                border-radius: Theme.control-radius * root.scale;
+                background: Theme.primary-soft;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    padding-left: 14px * root.scale;
+                    padding-right: 14px * root.scale;
+                    Text {
+                        text: root.primary-label;
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        color: Theme.primary-dark;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    clicked => { root.primary(root.id); }
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                height: 32px * root.scale;
+                border-radius: Theme.control-radius * root.scale;
+                background: Theme.orange-soft;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    padding-left: 14px * root.scale;
+                    padding-right: 14px * root.scale;
+                    Text {
+                        text: root.secondary-label;
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        color: Theme.orange-ink;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+                TouchArea {
+                    clicked => { root.secondary(root.id); }
+                }
+            }
+        }
     }
 }
 

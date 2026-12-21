@@ -7,6 +7,7 @@ mod data {
     use std::path::Path;
 
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
+    use caturo_core::budget::{BudgetStatus, budget_status};
     use caturo_core::calculator::{
         AgeInput, CompoundInput, SmokingInput, SubscriptionInput, age, compound, smoking,
         subscriptions,
@@ -15,13 +16,18 @@ mod data {
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
     };
+    use caturo_core::wallet_ops::{adjust_wallet_balance, transfer_between_wallets};
     use caturo_core::{
-        CategoryKind, Error, Kind, NewTransaction, Period, ReportFilter, Repository, Source,
+        CategoryKind, Error, Kind, NewBudget, NewCategory, NewRecurring, NewSavingsGoal,
+        NewTransaction, NewWallet, Period, RecurringMode, RecurringUnit, ReportFilter, Repository,
+        Source,
     };
     use chrono::{Datelike, Local, NaiveDate};
-    use slint::{ModelRc, SharedString, VecModel};
+    use slint::{Model, ModelRc, SharedString, VecModel};
 
-    use super::{CalcResult, Choice, IconName, MainWindow, ReportCategory, ReportPoint, TxRow};
+    use super::{
+        CalcResult, Choice, IconName, MainWindow, ManageItem, ReportCategory, ReportPoint, TxRow,
+    };
 
     const MONTHS: [&str; 12] = [
         "Januari",
@@ -922,6 +928,1252 @@ mod data {
         }
     }
 
+    impl Controller {
+        fn manage_icon_for(name: &str) -> IconName {
+            match name {
+                "card" => IconName::Card,
+                "receipt" | "file" => IconName::Receipt,
+                "repeat" => IconName::Repeat,
+                "clock" => IconName::Clock,
+                "chart" => IconName::Chart,
+                "star" => IconName::Star,
+                "transfer" => IconName::Transfer,
+                _ => IconName::Wallet,
+            }
+        }
+
+        fn manage_icon_name(index: i32, wallet: bool) -> String {
+            let names: [&str; 6] = if wallet {
+                ["wallet", "card", "receipt", "repeat", "file", "clock"]
+            } else {
+                ["card", "sliders", "file", "wallet", "repeat", "transfer"]
+            };
+            names[index.clamp(0, 5) as usize].to_string()
+        }
+
+        fn manage_color(index: i32, category: bool) -> String {
+            let colors: [&str; 6] = if category {
+                [
+                    "#ff9f68", "#38a3a5", "#6c8ebf", "#c0392b", "#1f9d55", "#8a94a3",
+                ]
+            } else {
+                [
+                    "#38a3a5", "#ff9f68", "#6c8ebf", "#c0392b", "#1f9d55", "#8a94a3",
+                ]
+            };
+            colors[index.clamp(0, 5) as usize].to_string()
+        }
+
+        fn manage_color_index(color: &str, category: bool) -> i32 {
+            let colors: [&str; 6] = if category {
+                [
+                    "#ff9f68", "#38a3a5", "#6c8ebf", "#c0392b", "#1f9d55", "#8a94a3",
+                ]
+            } else {
+                [
+                    "#38a3a5", "#ff9f68", "#6c8ebf", "#c0392b", "#1f9d55", "#8a94a3",
+                ]
+            };
+            let lower = color.to_lowercase();
+            colors.iter().position(|value| *value == lower).unwrap_or(0) as i32
+        }
+
+        fn manage_date(day: &str, month: &str, year: &str) -> NaiveDate {
+            let today = Self::today();
+            let parsed_year = year.parse::<i32>().unwrap_or(today.year());
+            let parsed_month = month.parse::<u32>().unwrap_or(today.month()).clamp(1, 12);
+            let day = day
+                .parse::<u32>()
+                .unwrap_or(1)
+                .clamp(1, month_length(parsed_year, parsed_month));
+            NaiveDate::from_ymd_opt(parsed_year, parsed_month, day).unwrap_or(today)
+        }
+
+        fn set_manage_date(window: &MainWindow, date: NaiveDate) {
+            window.set_manage_day(format!("{:02}", date.day()).into());
+            window.set_manage_month(format!("{:02}", date.month()).into());
+            window.set_manage_year(date.year().to_string().into());
+        }
+
+        fn set_manage_end_date(window: &MainWindow, date: NaiveDate) {
+            window.set_manage_end_day(format!("{:02}", date.day()).into());
+            window.set_manage_end_month(format!("{:02}", date.month()).into());
+            window.set_manage_end_year(date.year().to_string().into());
+        }
+
+        fn manage_value(text: &str) -> i64 {
+            parse_amount(text).unwrap_or(0)
+        }
+
+        fn manage_amount_text(value: i64) -> SharedString {
+            SharedString::from(value.to_string())
+        }
+
+        pub fn open_settings(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let total = total_balance(&repo).unwrap_or(0);
+            drop(repo);
+            window.set_settings_balance_label(format!("Saldo: {}", format_rupiah(total)).into());
+            window.set_settings_page(1);
+            window.set_settings_open(true);
+        }
+
+        pub fn close_settings(&self, window: &MainWindow) {
+            window.set_manage_picker_open(false);
+            window.set_manage_sheet_open(false);
+            window.set_settings_open(false);
+        }
+
+        pub fn settings_back(&self, window: &MainWindow) {
+            let page = window.get_settings_page();
+            if page > 1 {
+                self.open_manage(window, 2);
+            } else {
+                self.close_settings(window);
+            }
+        }
+
+        pub fn open_manage(&self, window: &MainWindow, page: i32) {
+            window.set_settings_page(page);
+            if page == 4 || page == 7 {
+                window.set_manage_kind_index(0);
+            }
+            self.refresh_manage(window);
+        }
+
+        pub fn refresh_manage(&self, window: &MainWindow) {
+            match window.get_settings_page() {
+                3 => self.render_wallets(window),
+                4 => self.render_categories(window),
+                5 => self.render_budgets(window),
+                6 => self.render_savings(window),
+                7 => self.render_recurring(window),
+                _ => {}
+            }
+        }
+
+        fn render_wallets(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut items = Vec::new();
+            if let Ok(wallets) = repo.list_wallets() {
+                for wallet in wallets.into_iter().filter(|wallet| !wallet.archived) {
+                    let balance = wallet_balance(&repo, wallet.id).unwrap_or(0);
+                    items.push(ManageItem {
+                        id: wallet.id as i32,
+                        title: SharedString::from(wallet.name),
+                        subtitle: SharedString::from("Saldo tersedia"),
+                        badge: if wallet.is_default {
+                            SharedString::from("Utama")
+                        } else {
+                            SharedString::new()
+                        },
+                        value: SharedString::from(format_rupiah(balance)),
+                        meta: SharedString::new(),
+                        ratio: 0.0,
+                        icon: Self::manage_icon_for("wallet"),
+                    });
+                }
+            }
+            let total = total_balance(&repo).unwrap_or(0);
+            drop(repo);
+            window.set_manage_items(ModelRc::new(VecModel::from(items)));
+            window.set_settings_balance_label(format!("Saldo: {}", format_rupiah(total)).into());
+        }
+
+        fn render_categories(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let kind = if window.get_manage_kind_index() == 0 {
+                CategoryKind::Expense
+            } else {
+                CategoryKind::Income
+            };
+            let mut items = Vec::new();
+            if let Ok(categories) = repo.list_categories(Some(kind)) {
+                for category in categories {
+                    items.push(ManageItem {
+                        id: category.id as i32,
+                        title: SharedString::from(category.name),
+                        subtitle: SharedString::from("Kategori transaksi"),
+                        badge: SharedString::new(),
+                        value: SharedString::new(),
+                        meta: SharedString::new(),
+                        ratio: 0.0,
+                        icon: Self::manage_icon_for("sliders"),
+                    });
+                }
+            }
+            drop(repo);
+            window.set_manage_items(ModelRc::new(VecModel::from(items)));
+        }
+
+        fn render_budgets(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut items = Vec::new();
+            if let Ok(budgets) = repo.list_budgets() {
+                for budget in budgets {
+                    let status = budget_status(&repo, budget.id).unwrap_or(BudgetStatus {
+                        spent: 0,
+                        remaining: budget.amount,
+                        exceeded: false,
+                    });
+                    let period = match budget.period {
+                        Period::Daily => "Harian",
+                        Period::Weekly => "Mingguan",
+                        Period::Monthly => "Bulanan",
+                        Period::Custom => "Kustom",
+                    };
+                    let name = if budget.name.trim().is_empty() {
+                        "Anggaran"
+                    } else {
+                        &budget.name
+                    };
+                    let ratio = if budget.amount > 0 {
+                        (status.spent as f32 / budget.amount as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    items.push(ManageItem {
+                        id: budget.id as i32,
+                        title: SharedString::from(name),
+                        subtitle: SharedString::from(format!(
+                            "{} • {}",
+                            period,
+                            format_rupiah(budget.amount)
+                        )),
+                        badge: SharedString::new(),
+                        value: SharedString::from(format_rupiah(status.spent)),
+                        meta: if status.exceeded {
+                            SharedString::from("Terlampaui")
+                        } else {
+                            SharedString::from(format!("Sisa {}", format_rupiah(status.remaining)))
+                        },
+                        ratio,
+                        icon: IconName::Chart,
+                    });
+                }
+            }
+            drop(repo);
+            window.set_manage_items(ModelRc::new(VecModel::from(items)));
+        }
+
+        fn render_savings(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let filter = window.get_manage_savings_filter();
+            let mut items = Vec::new();
+            let mut total = 0i64;
+            let mut active = 0i64;
+            if let Ok(goals) = repo.list_savings_goals() {
+                for goal in goals {
+                    let saved: i64 = repo
+                        .list_savings_entries(goal.id)
+                        .unwrap_or_default()
+                        .iter()
+                        .map(|entry| entry.amount)
+                        .sum();
+                    total += saved;
+                    let done = saved >= goal.target;
+                    if !done {
+                        active += 1;
+                    }
+                    if filter == 1 && done {
+                        continue;
+                    }
+                    if filter == 2 && !done {
+                        continue;
+                    }
+                    let date = goal.target_date;
+                    let detail = if goal.note.trim().is_empty() {
+                        format!(
+                            "Target {} {}",
+                            date.day(),
+                            MONTHS[(date.month() - 1) as usize]
+                        )
+                    } else {
+                        goal.note.clone()
+                    };
+                    let ratio = if goal.target > 0 {
+                        (saved as f32 / goal.target as f32).clamp(0.0, 1.0)
+                    } else {
+                        0.0
+                    };
+                    items.push(ManageItem {
+                        id: goal.id as i32,
+                        title: SharedString::from(goal.name),
+                        subtitle: SharedString::from(detail),
+                        badge: if done {
+                            SharedString::from("Selesai")
+                        } else {
+                            SharedString::new()
+                        },
+                        value: SharedString::from(format_rupiah(saved)),
+                        meta: SharedString::from(format!("dari {}", format_rupiah(goal.target))),
+                        ratio,
+                        icon: IconName::Star,
+                    });
+                }
+            }
+            drop(repo);
+            window.set_manage_items(ModelRc::new(VecModel::from(items)));
+            window.set_manage_hero_title(SharedString::from("Total Tabungan Terkumpul"));
+            window.set_manage_hero_value(SharedString::from(format_rupiah(total)));
+            window.set_manage_hero_badge(SharedString::from(format!("{} Target Aktif", active)));
+        }
+
+        fn render_recurring(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut items = Vec::new();
+            if let Ok(list) = repo.list_recurring() {
+                for recurring in list {
+                    let unit = match recurring.unit {
+                        RecurringUnit::Day => "hari",
+                        RecurringUnit::Week => "minggu",
+                        RecurringUnit::Month => "bulan",
+                        RecurringUnit::Year => "tahun",
+                    };
+                    let name = if recurring.name.trim().is_empty() {
+                        "Transaksi rutin"
+                    } else {
+                        &recurring.name
+                    };
+                    items.push(ManageItem {
+                        id: recurring.id as i32,
+                        title: SharedString::from(name),
+                        subtitle: SharedString::from(format!(
+                            "Setiap {} {}",
+                            recurring.every, unit
+                        )),
+                        badge: if recurring.mode == RecurringMode::Auto {
+                            SharedString::from("Otomatis")
+                        } else {
+                            SharedString::from("Ingatkan")
+                        },
+                        value: SharedString::from(format_rupiah(recurring.amount)),
+                        meta: SharedString::from(Self::when_text(recurring.next_on, Self::today())),
+                        ratio: 0.0,
+                        icon: IconName::Repeat,
+                    });
+                }
+            }
+            drop(repo);
+            window.set_manage_items(ModelRc::new(VecModel::from(items)));
+        }
+
+        fn budget_category_choices(&self, window: &MainWindow, selected: &[i64]) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut choices = Vec::new();
+            if let Ok(categories) = repo.list_categories(Some(CategoryKind::Expense)) {
+                for category in categories {
+                    choices.push(Choice {
+                        id: category.id as i32,
+                        name: SharedString::from(category.name),
+                        detail: if selected.contains(&category.id) {
+                            SharedString::from("✓")
+                        } else {
+                            SharedString::new()
+                        },
+                    });
+                }
+            }
+            drop(repo);
+            let selected = choices.iter().filter(|choice| choice.detail == "✓").count() as i32;
+            window.set_manage_budget_selected(selected);
+            window.set_manage_budget_categories(ModelRc::new(VecModel::from(choices)));
+        }
+
+        pub fn open_manage_sheet(&self, window: &MainWindow, kind: i32, id: i32) {
+            window.set_manage_kind(kind);
+            window.set_manage_id(id);
+            window.set_manage_sheet_open(true);
+            let repo = self.repo.lock();
+            let Ok(repo) = repo else {
+                return;
+            };
+            match kind {
+                1 => {
+                    window.set_manage_eyebrow(SharedString::from("DOMPET"));
+                    window.set_manage_title(if id > 0 {
+                        SharedString::from("Edit Dompet")
+                    } else {
+                        SharedString::from("Tambah Dompet")
+                    });
+                    let wallet = repo
+                        .list_wallets()
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|wallet| wallet.id as i32 == id));
+                    if let Some(wallet) = wallet {
+                        window.set_manage_name(SharedString::from(wallet.name));
+                        window.set_manage_amount(Self::manage_amount_text(
+                            wallet_balance(&repo, wallet.id).unwrap_or(0),
+                        ));
+                        window.set_manage_icon_index(Self::manage_color_index(&wallet.icon, false));
+                        window
+                            .set_manage_color_index(Self::manage_color_index(&wallet.color, false));
+                    } else {
+                        window.set_manage_name(SharedString::new());
+                        window.set_manage_amount(SharedString::from("0"));
+                        window.set_manage_icon_index(0);
+                        window.set_manage_color_index(0);
+                    }
+                }
+                2 => {
+                    window.set_manage_eyebrow(SharedString::from("KONFIRMASI"));
+                    window.set_manage_title(SharedString::from("Hapus Dompet?"));
+                    let name = repo
+                        .list_wallets()
+                        .ok()
+                        .and_then(|list| {
+                            list.into_iter()
+                                .find(|wallet| wallet.id as i32 == id)
+                                .map(|wallet| wallet.name)
+                        })
+                        .unwrap_or_else(|| "Dompet ini".into());
+                    window.set_manage_note(format!(
+                        "{} akan dihapus. Pastikan saldo dan transaksi sudah dipindahkan terlebih dahulu.",
+                        name
+                    )
+                    .into());
+                }
+                3 => {
+                    window.set_manage_eyebrow(SharedString::from("URUTAN"));
+                    window.set_manage_title(SharedString::from("Urutan Dompet"));
+                    self.render_wallets(window);
+                }
+                4 => {
+                    window.set_manage_eyebrow(SharedString::from("TRANSFER"));
+                    window.set_manage_title(SharedString::from("Transfer Antar Dompet"));
+                    let default = repo.list_wallets().ok().and_then(|list| {
+                        list.iter()
+                            .find(|wallet| wallet.is_default && !wallet.archived)
+                            .cloned()
+                            .or_else(|| list.iter().find(|wallet| !wallet.archived).cloned())
+                    });
+                    if let Some(wallet) = default {
+                        window.set_manage_selected(wallet.id as i32);
+                        window.set_manage_selected_label(SharedString::from(wallet.name));
+                    } else {
+                        window.set_manage_selected(-1);
+                        window.set_manage_selected_label(SharedString::from("Pilih dompet"));
+                    }
+                    window.set_manage_selected_2(-1);
+                    window.set_manage_selected_2_label(SharedString::from("Pilih dompet tujuan"));
+                    window.set_manage_amount(SharedString::from("0"));
+                    window.set_manage_note(SharedString::new());
+                }
+                5 => {
+                    let income = window.get_manage_kind_index() == 1;
+                    window.set_manage_eyebrow(if income {
+                        SharedString::from("PEMASUKAN")
+                    } else {
+                        SharedString::from("PENGELUARAN")
+                    });
+                    window.set_manage_title(if id > 0 {
+                        SharedString::from("Edit Kategori")
+                    } else {
+                        SharedString::from("Tambah Kategori")
+                    });
+                    let kind = if income {
+                        CategoryKind::Income
+                    } else {
+                        CategoryKind::Expense
+                    };
+                    let category = repo
+                        .list_categories(Some(kind))
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|item| item.id as i32 == id));
+                    if let Some(category) = category {
+                        window.set_manage_name(SharedString::from(category.name));
+                        window
+                            .set_manage_icon_index(Self::manage_color_index(&category.icon, true));
+                        window.set_manage_color_index(Self::manage_color_index(
+                            &category.color,
+                            true,
+                        ));
+                    } else {
+                        window.set_manage_name(SharedString::new());
+                        window.set_manage_icon_index(0);
+                        window.set_manage_color_index(0);
+                    }
+                }
+                6 => {
+                    window.set_manage_eyebrow(SharedString::from("KONFIRMASI"));
+                    window.set_manage_title(SharedString::from("Hapus Kategori?"));
+                    let name = repo
+                        .list_categories(None)
+                        .ok()
+                        .and_then(|list| {
+                            list.into_iter()
+                                .find(|item| item.id as i32 == id)
+                                .map(|item| item.name)
+                        })
+                        .unwrap_or_else(|| "Kategori ini".into());
+                    window.set_manage_note(format!(
+                        "Kategori “{}” akan dihapus. Transaksi yang sudah tercatat tidak ikut terhapus.",
+                        name
+                    )
+                    .into());
+                }
+                7 => {
+                    let income = window.get_manage_kind_index() == 1;
+                    window.set_manage_eyebrow(if income {
+                        SharedString::from("PEMASUKAN")
+                    } else {
+                        SharedString::from("PENGELUARAN")
+                    });
+                    window.set_manage_title(SharedString::from("Urutan Kategori"));
+                    self.render_categories(window);
+                }
+                8 => {
+                    window.set_manage_eyebrow(SharedString::from("ANGGARAN"));
+                    window.set_manage_title(if id > 0 {
+                        SharedString::from("Edit Anggaran")
+                    } else {
+                        SharedString::from("Tambah Anggaran")
+                    });
+                    let budget = repo
+                        .list_budgets()
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|item| item.id as i32 == id));
+                    if let Some(budget) = budget {
+                        window.set_manage_name(SharedString::from(budget.name));
+                        window.set_manage_amount(Self::manage_amount_text(budget.amount));
+                        window.set_manage_option(match budget.period {
+                            Period::Daily => 0,
+                            Period::Weekly => 1,
+                            Period::Monthly => 2,
+                            Period::Custom => 4,
+                        });
+                        Self::set_manage_date(window, budget.start_on);
+                        if let Some(end) = budget.end_on {
+                            Self::set_manage_end_date(window, end);
+                        }
+                        let selected = repo.list_budget_categories(budget.id).unwrap_or_default();
+                        window.set_manage_flag(selected.is_empty());
+                        drop(repo);
+                        self.budget_category_choices(window, &selected);
+                        return;
+                    }
+                    window.set_manage_name(SharedString::new());
+                    window.set_manage_amount(SharedString::from("0"));
+                    window.set_manage_option(2);
+                    let today = Self::today();
+                    Self::set_manage_date(window, today);
+                    Self::set_manage_end_date(window, today);
+                    window.set_manage_flag(false);
+                    drop(repo);
+                    self.budget_category_choices(window, &[]);
+                    return;
+                }
+                9 => {
+                    window.set_manage_eyebrow(SharedString::from("KONFIRMASI"));
+                    window.set_manage_title(SharedString::from("Hapus Anggaran?"));
+                    let name = repo
+                        .list_budgets()
+                        .ok()
+                        .and_then(|list| {
+                            list.into_iter()
+                                .find(|item| item.id as i32 == id)
+                                .map(|item| item.name)
+                        })
+                        .unwrap_or_else(|| "Anggaran ini".into());
+                    window.set_manage_note(format!("Anggaran “{}” akan dihapus.", name).into());
+                }
+                10 => {
+                    window.set_manage_eyebrow(SharedString::from("TARGET TABUNGAN"));
+                    window.set_manage_title(SharedString::from("Buat Target Tabungan"));
+                    window.set_manage_name(SharedString::new());
+                    window.set_manage_amount(SharedString::from("0"));
+                    window.set_manage_amount_2(SharedString::from("0"));
+                    let today = Self::today();
+                    Self::set_manage_date(
+                        window,
+                        NaiveDate::from_ymd_opt(today.year(), 12, 31).unwrap_or(today),
+                    );
+                    window.set_manage_color_index(0);
+                    window.set_manage_note(SharedString::new());
+                }
+                11 => {
+                    window.set_manage_eyebrow(SharedString::from("SETORAN"));
+                    window.set_manage_title(SharedString::from("Tabung"));
+                    window.set_manage_amount(SharedString::from("0"));
+                    Self::set_manage_date(window, Self::today());
+                }
+                12 => {
+                    window.set_manage_eyebrow(SharedString::from("KONFIRMASI"));
+                    window.set_manage_title(SharedString::from("Hapus Target Tabungan?"));
+                    let name = repo
+                        .list_savings_goals()
+                        .ok()
+                        .and_then(|list| {
+                            list.into_iter()
+                                .find(|item| item.id as i32 == id)
+                                .map(|item| item.name)
+                        })
+                        .unwrap_or_else(|| "Target ini".into());
+                    window.set_manage_note(
+                        format!("Target “{}” dan seluruh setorannya akan dihapus.", name).into(),
+                    );
+                }
+                13 => {
+                    window.set_manage_eyebrow(SharedString::from("TRANSAKSI RUTIN"));
+                    window.set_manage_title(if id > 0 {
+                        SharedString::from("Edit Transaksi Rutin")
+                    } else {
+                        SharedString::from("Transaksi rutin baru")
+                    });
+                    let recurring = repo
+                        .list_recurring()
+                        .ok()
+                        .and_then(|list| list.into_iter().find(|item| item.id as i32 == id));
+                    if let Some(item) = recurring {
+                        window.set_manage_kind_index(if item.kind == Kind::Income { 1 } else { 0 });
+                        window.set_manage_amount(Self::manage_amount_text(item.amount));
+                        window.set_manage_name(SharedString::from(item.name));
+                        window.set_manage_count(item.every.to_string().into());
+                        window.set_manage_option(match item.unit {
+                            RecurringUnit::Day => 0,
+                            RecurringUnit::Week => 1,
+                            RecurringUnit::Month => 2,
+                            RecurringUnit::Year => 3,
+                        });
+                        Self::set_manage_date(window, item.next_on);
+                        window.set_manage_flag(item.end_on.is_none());
+                        if let Some(end) = item.end_on {
+                            Self::set_manage_end_date(window, end);
+                        }
+                        window.set_manage_mode(if item.mode == RecurringMode::Auto {
+                            1
+                        } else {
+                            0
+                        });
+                        let category = repo.list_categories(None).ok().and_then(|list| {
+                            item.category_id
+                                .and_then(|cid| list.into_iter().find(|c| c.id == cid))
+                        });
+                        if let Some(category) = category {
+                            window.set_manage_selected(category.id as i32);
+                            window.set_manage_selected_label(SharedString::from(category.name));
+                        } else {
+                            window.set_manage_selected(-1);
+                            window.set_manage_selected_label(SharedString::from("Pilih kategori"));
+                        }
+                        let wallet = item.wallet_id.and_then(|wid| {
+                            repo.list_wallets()
+                                .ok()
+                                .and_then(|list| list.into_iter().find(|w| w.id == wid))
+                        });
+                        if let Some(wallet) = wallet {
+                            window.set_manage_selected_2(wallet.id as i32);
+                            window.set_manage_selected_2_label(SharedString::from(wallet.name));
+                        } else {
+                            window.set_manage_selected_2(-1);
+                            window.set_manage_selected_2_label(SharedString::from("Tanpa dompet"));
+                        }
+                    } else {
+                        window.set_manage_kind_index(0);
+                        window.set_manage_amount(SharedString::from("0"));
+                        window.set_manage_name(SharedString::new());
+                        window.set_manage_count(SharedString::from("1"));
+                        window.set_manage_option(2);
+                        Self::set_manage_date(window, Self::today());
+                        window.set_manage_flag(true);
+                        window.set_manage_mode(0);
+                        window.set_manage_selected(-1);
+                        window.set_manage_selected_label(SharedString::from("Pilih kategori"));
+                        window.set_manage_selected_2(-1);
+                        window.set_manage_selected_2_label(SharedString::from("Tanpa dompet"));
+                    }
+                }
+                14 => {
+                    window.set_manage_eyebrow(SharedString::from("KONFIRMASI"));
+                    window.set_manage_title(SharedString::from("Hapus Transaksi Rutin?"));
+                    let name = repo
+                        .list_recurring()
+                        .ok()
+                        .and_then(|list| {
+                            list.into_iter()
+                                .find(|item| item.id as i32 == id)
+                                .map(|item| item.name)
+                        })
+                        .unwrap_or_else(|| "Transaksi rutin ini".into());
+                    window.set_manage_note(
+                        format!("Transaksi rutin “{}” akan dihapus.", name).into(),
+                    );
+                }
+                15 => {
+                    window.set_manage_eyebrow(SharedString::from("PENYESUAIAN"));
+                    window.set_manage_title(SharedString::from("Sesuaikan Saldo"));
+                    let default = repo.list_wallets().ok().and_then(|list| {
+                        list.into_iter()
+                            .find(|wallet| wallet.is_default && !wallet.archived)
+                    });
+                    if let Some(wallet) = default {
+                        window.set_manage_selected(wallet.id as i32);
+                        window.set_manage_selected_label(SharedString::from(wallet.name));
+                        window.set_manage_amount(Self::manage_amount_text(
+                            wallet_balance(&repo, wallet.id).unwrap_or(0),
+                        ));
+                    } else {
+                        window.set_manage_selected(-1);
+                        window.set_manage_selected_label(SharedString::from("Pilih dompet"));
+                        window.set_manage_amount(SharedString::from("0"));
+                    }
+                    window.set_manage_note(SharedString::new());
+                }
+                _ => {}
+            }
+        }
+
+        pub fn manage_open_picker(&self, window: &MainWindow, target: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut choices = Vec::new();
+            if target == 2 {
+                let kind = if window.get_manage_kind_index() == 0 {
+                    CategoryKind::Expense
+                } else {
+                    CategoryKind::Income
+                };
+                if let Ok(list) = repo.list_categories(Some(kind)) {
+                    for category in list {
+                        choices.push(Choice {
+                            id: category.id as i32,
+                            name: SharedString::from(category.name),
+                            detail: SharedString::new(),
+                        });
+                    }
+                }
+                window.set_manage_picker_title(SharedString::from("Pilih Kategori"));
+            } else {
+                if target == 0 {
+                    choices.push(Choice {
+                        id: -1,
+                        name: SharedString::from("Tanpa dompet"),
+                        detail: SharedString::new(),
+                    });
+                }
+                if let Ok(list) = repo.list_wallets() {
+                    for wallet in list.into_iter().filter(|wallet| !wallet.archived) {
+                        choices.push(Choice {
+                            id: wallet.id as i32,
+                            name: SharedString::from(wallet.name),
+                            detail: if wallet.is_default {
+                                SharedString::from("Utama")
+                            } else {
+                                SharedString::new()
+                            },
+                        });
+                    }
+                }
+                window.set_manage_picker_title(if target == 1 {
+                    SharedString::from("Dompet Tujuan")
+                } else {
+                    SharedString::from("Pilih Dompet")
+                });
+            }
+            drop(repo);
+            window.set_manage_picker_target(target);
+            window.set_manage_picker_choices(ModelRc::new(VecModel::from(choices)));
+            window.set_manage_picker_open(true);
+        }
+
+        pub fn manage_pick(&self, window: &MainWindow, id: i32, target: i32) {
+            let label = window
+                .get_manage_picker_choices()
+                .iter()
+                .find(|choice| choice.id == id)
+                .map(|choice| choice.name.clone())
+                .unwrap_or_else(|| SharedString::from("Pilih"));
+            if target == 1 {
+                window.set_manage_selected_2(id);
+                window.set_manage_selected_2_label(label);
+            } else {
+                window.set_manage_selected(id);
+                window.set_manage_selected_label(label);
+            }
+        }
+
+        pub fn manage_toggle(&self, window: &MainWindow, id: i32) {
+            let model = window.get_manage_budget_categories();
+            let mut choices: Vec<Choice> = model.iter().collect();
+            let all_selected =
+                !choices.is_empty() && choices.iter().all(|choice| choice.detail == "✓");
+            for choice in &mut choices {
+                if id == -1 {
+                    choice.detail = if all_selected {
+                        SharedString::new()
+                    } else {
+                        SharedString::from("✓")
+                    };
+                } else if choice.id == id {
+                    choice.detail = if choice.detail == "✓" {
+                        SharedString::new()
+                    } else {
+                        SharedString::from("✓")
+                    };
+                }
+            }
+            let selected = choices.iter().filter(|choice| choice.detail == "✓").count() as i32;
+            window.set_manage_budget_selected(selected);
+            window.set_manage_budget_categories(ModelRc::new(VecModel::from(choices)));
+        }
+
+        pub fn manage_move(&self, window: &MainWindow, id: i32, direction: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let kind = window.get_manage_kind();
+            if kind == 3 {
+                let wallets = repo.list_wallets().unwrap_or_default();
+                if let Some(index) = wallets.iter().position(|wallet| wallet.id as i32 == id) {
+                    let target = (index as i32 + direction)
+                        .clamp(0, wallets.len().saturating_sub(1) as i32)
+                        as usize;
+                    if index != target {
+                        let mut first = wallets[index].clone();
+                        let mut second = wallets[target].clone();
+                        let first_order = first.sort_order;
+                        first.sort_order = second.sort_order;
+                        second.sort_order = first_order;
+                        for wallet in [first, second] {
+                            let _ = repo.update_wallet(
+                                wallet.id,
+                                &NewWallet {
+                                    name: wallet.name,
+                                    icon: wallet.icon,
+                                    color: wallet.color,
+                                    opening_balance: wallet.opening_balance,
+                                    sort_order: wallet.sort_order,
+                                    is_default: wallet.is_default,
+                                },
+                            );
+                        }
+                    }
+                }
+            } else if kind == 7 {
+                let kind_filter = if window.get_manage_kind_index() == 0 {
+                    Some(CategoryKind::Expense)
+                } else {
+                    Some(CategoryKind::Income)
+                };
+                let categories = repo.list_categories(kind_filter).unwrap_or_default();
+                if let Some(index) = categories.iter().position(|item| item.id as i32 == id) {
+                    let target = (index as i32 + direction)
+                        .clamp(0, categories.len().saturating_sub(1) as i32)
+                        as usize;
+                    if index != target {
+                        let mut first = categories[index].clone();
+                        let mut second = categories[target].clone();
+                        let first_order = first.sort_order;
+                        first.sort_order = second.sort_order;
+                        second.sort_order = first_order;
+                        for category in [first, second] {
+                            let _ = repo.update_category(
+                                category.id,
+                                &NewCategory {
+                                    name: category.name,
+                                    kind: category.kind,
+                                    icon: category.icon,
+                                    color: category.color,
+                                    sort_order: category.sort_order,
+                                },
+                            );
+                        }
+                    }
+                }
+            }
+            drop(repo);
+            self.refresh_manage(window);
+        }
+
+        pub fn manage_secondary(
+            &self,
+            window: &MainWindow,
+            id: i32,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let kind = window.get_manage_kind();
+            let result = match kind {
+                2 => repo.delete_wallet(id as i64),
+                6 => repo.delete_category(id as i64),
+                9 => repo.delete_budget(id as i64),
+                12 => repo.delete_savings_goal(id as i64),
+                14 => repo.delete_recurring(id as i64),
+                _ => Ok(()),
+            };
+            drop(repo);
+            if result.is_err() {
+                show_notice(window, "Gagal menghapus data");
+                return;
+            }
+            window.set_manage_sheet_open(false);
+            match kind {
+                2 => {
+                    self.render_wallets(window);
+                    self.refresh(window);
+                    notice(window, "Dompet dihapus");
+                }
+                6 => {
+                    self.render_categories(window);
+                    self.refresh(window);
+                    notice(window, "Kategori dihapus");
+                }
+                9 => {
+                    self.render_budgets(window);
+                    notice(window, "Anggaran dihapus");
+                }
+                12 => {
+                    self.render_savings(window);
+                    notice(window, "Target tabungan dihapus");
+                }
+                14 => {
+                    self.render_recurring(window);
+                    notice(window, "Transaksi rutin dihapus");
+                }
+                _ => {}
+            }
+        }
+
+        pub fn manage_save(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let kind = window.get_manage_kind();
+            let id = window.get_manage_id();
+            let amount = Self::manage_value(&window.get_manage_amount());
+            let name = window.get_manage_name().trim().to_string();
+            let note = window.get_manage_note().trim().to_string();
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let result: caturo_core::Result<()> = (|| match kind {
+                1 => {
+                    if name.is_empty() {
+                        Err(Error::InvalidTransaction("name"))
+                    } else {
+                        let wallet = if id > 0 {
+                            repo.list_wallets().ok().and_then(|list| {
+                                list.into_iter().find(|wallet| wallet.id as i32 == id)
+                            })
+                        } else {
+                            None
+                        };
+                        let (opening, sort_order, is_default) = if let Some(wallet) = wallet {
+                            let current = wallet_balance(&repo, wallet.id).unwrap_or(0);
+                            (
+                                amount - (current - wallet.opening_balance),
+                                wallet.sort_order,
+                                wallet.is_default,
+                            )
+                        } else {
+                            let count = repo.list_wallets().map(|list| list.len()).unwrap_or(0);
+                            (amount, count as i64, count == 0)
+                        };
+                        let payload = NewWallet {
+                            name,
+                            icon: Self::manage_icon_name(window.get_manage_icon_index(), true),
+                            color: Self::manage_color(window.get_manage_color_index(), false),
+                            opening_balance: opening,
+                            sort_order,
+                            is_default,
+                        };
+                        if id > 0 {
+                            repo.update_wallet(id as i64, &payload)
+                        } else {
+                            repo.insert_wallet(&payload).map(|_| ())
+                        }
+                    }
+                }
+                4 => {
+                    let from = window.get_manage_selected();
+                    let to = window.get_manage_selected_2();
+                    if from < 0 || to < 0 {
+                        Err(Error::InvalidTransaction("to_wallet_id"))
+                    } else {
+                        transfer_between_wallets(
+                            &repo,
+                            from as i64,
+                            to as i64,
+                            amount,
+                            &note,
+                            Self::today(),
+                        )
+                    }
+                }
+                5 => {
+                    if name.is_empty() {
+                        Err(Error::InvalidTransaction("name"))
+                    } else {
+                        let kind = if window.get_manage_kind_index() == 0 {
+                            CategoryKind::Expense
+                        } else {
+                            CategoryKind::Income
+                        };
+                        let existing = repo
+                            .list_categories(Some(kind))
+                            .ok()
+                            .and_then(|list| list.into_iter().find(|item| item.id as i32 == id));
+                        let sort_order = existing
+                            .as_ref()
+                            .map(|item| item.sort_order)
+                            .unwrap_or_else(|| {
+                                repo.list_categories(Some(kind))
+                                    .map(|list| list.len() as i64)
+                                    .unwrap_or(0)
+                            });
+                        let payload = NewCategory {
+                            name,
+                            kind,
+                            icon: Self::manage_icon_name(window.get_manage_icon_index(), false),
+                            color: Self::manage_color(window.get_manage_color_index(), true),
+                            sort_order,
+                        };
+                        if id > 0 {
+                            repo.update_category(id as i64, &payload)
+                        } else {
+                            repo.insert_category(&payload).map(|_| ())
+                        }
+                    }
+                }
+                8 => {
+                    if amount <= 0 {
+                        Err(Error::InvalidAmount)
+                    } else {
+                        let option = window.get_manage_option();
+                        let start = Self::manage_date(
+                            &window.get_manage_day(),
+                            &window.get_manage_month(),
+                            &window.get_manage_year(),
+                        );
+                        let end = if option == 3 {
+                            Some(start.with_year(start.year() + 1).unwrap_or(start))
+                        } else if option == 4 {
+                            let custom = Self::manage_date(
+                                &window.get_manage_end_day(),
+                                &window.get_manage_end_month(),
+                                &window.get_manage_end_year(),
+                            );
+                            Some(if custom < start { start } else { custom })
+                        } else {
+                            None
+                        };
+                        let period = match option {
+                            0 => Period::Daily,
+                            1 => Period::Weekly,
+                            2 => Period::Monthly,
+                            _ => Period::Custom,
+                        };
+                        let payload = NewBudget {
+                            name: if name.is_empty() {
+                                "Anggaran".into()
+                            } else {
+                                name
+                            },
+                            amount,
+                            period,
+                            start_on: start,
+                            end_on: end,
+                        };
+                        let budget_id = if id > 0 {
+                            repo.update_budget(id as i64, &payload)?;
+                            repo.clear_budget_categories(id as i64)?;
+                            id as i64
+                        } else {
+                            repo.insert_budget(&payload)?
+                        };
+                        if !window.get_manage_flag() {
+                            for choice in window.get_manage_budget_categories().iter() {
+                                if choice.detail == "✓" {
+                                    repo.add_budget_category(budget_id, choice.id as i64)?;
+                                }
+                            }
+                        }
+                        Ok(())
+                    }
+                }
+                10 => {
+                    if name.is_empty() || amount <= 0 {
+                        Err(Error::InvalidTransaction("target"))
+                    } else {
+                        let target_date = Self::manage_date(
+                            &window.get_manage_day(),
+                            &window.get_manage_month(),
+                            &window.get_manage_year(),
+                        );
+                        let goal_id = repo.insert_savings_goal(&NewSavingsGoal {
+                            name,
+                            target: amount,
+                            target_date,
+                            color: Self::manage_color(window.get_manage_color_index(), false),
+                            note,
+                        })?;
+                        let initial = Self::manage_value(&window.get_manage_amount_2());
+                        if initial > 0 {
+                            repo.insert_savings_entry(goal_id, initial, Self::today())?;
+                        }
+                        Ok(())
+                    }
+                }
+                11 => {
+                    if amount <= 0 {
+                        Err(Error::InvalidAmount)
+                    } else {
+                        let date = Self::manage_date(
+                            &window.get_manage_day(),
+                            &window.get_manage_month(),
+                            &window.get_manage_year(),
+                        );
+                        repo.insert_savings_entry(id as i64, amount, date)
+                            .map(|_| ())
+                    }
+                }
+                13 => {
+                    let every = Self::manage_value(&window.get_manage_count()).max(1);
+                    if amount <= 0 || name.is_empty() {
+                        Err(Error::InvalidTransaction("recurring"))
+                    } else {
+                        let kind = if window.get_manage_kind_index() == 0 {
+                            Kind::Expense
+                        } else {
+                            Kind::Income
+                        };
+                        let unit = match window.get_manage_option() {
+                            0 => RecurringUnit::Day,
+                            1 => RecurringUnit::Week,
+                            3 => RecurringUnit::Year,
+                            _ => RecurringUnit::Month,
+                        };
+                        let next_on = Self::manage_date(
+                            &window.get_manage_day(),
+                            &window.get_manage_month(),
+                            &window.get_manage_year(),
+                        );
+                        let end_on = if window.get_manage_flag() {
+                            None
+                        } else {
+                            let end = Self::manage_date(
+                                &window.get_manage_end_day(),
+                                &window.get_manage_end_month(),
+                                &window.get_manage_end_year(),
+                            );
+                            Some(if end < next_on { next_on } else { end })
+                        };
+                        let mode = if window.get_manage_mode() == 1 {
+                            RecurringMode::Auto
+                        } else {
+                            RecurringMode::Remind
+                        };
+                        let category_id = {
+                            let selected = window.get_manage_selected();
+                            if selected >= 0 {
+                                Some(selected as i64)
+                            } else {
+                                None
+                            }
+                        };
+                        let wallet_id = {
+                            let selected = window.get_manage_selected_2();
+                            if selected >= 0 {
+                                Some(selected as i64)
+                            } else {
+                                None
+                            }
+                        };
+                        let payload = NewRecurring {
+                            name,
+                            wallet_id,
+                            category_id,
+                            kind,
+                            amount,
+                            to_wallet_id: None,
+                            note: String::new(),
+                            every,
+                            unit,
+                            next_on,
+                            end_on,
+                            mode,
+                        };
+                        if id > 0 {
+                            repo.update_recurring(id as i64, &payload)
+                        } else {
+                            repo.insert_recurring(&payload).map(|_| ())
+                        }
+                    }
+                }
+                15 => {
+                    let wallet_id = window.get_manage_selected();
+                    if wallet_id < 0 || amount == 0 {
+                        Err(Error::InvalidAmount)
+                    } else {
+                        adjust_wallet_balance(&repo, wallet_id as i64, amount, &note, Self::today())
+                            .map(|_| ())
+                    }
+                }
+                _ => Ok(()),
+            })();
+            drop(repo);
+            if let Err(error) = result {
+                show_notice(window, &format!("Gagal menyimpan: {error}"));
+                return;
+            }
+            window.set_manage_sheet_open(false);
+            match kind {
+                1 | 4 | 15 => {
+                    self.render_wallets(window);
+                    self.refresh(window);
+                }
+                5 => {
+                    self.render_categories(window);
+                    self.refresh(window);
+                }
+                8 => self.render_budgets(window),
+                10 | 11 => self.render_savings(window),
+                13 => self.render_recurring(window),
+                _ => {}
+            }
+            let message = match kind {
+                1 => "Dompet tersimpan".to_string(),
+                4 => format!("Transfer {} berhasil", format_rupiah(amount)),
+                5 => "Kategori tersimpan".to_string(),
+                8 => "Anggaran tersimpan".to_string(),
+                10 => "Target tabungan dibuat".to_string(),
+                11 => "Setoran tersimpan".to_string(),
+                13 => "Transaksi rutin tersimpan".to_string(),
+                15 => "Saldo disesuaikan".to_string(),
+                _ => "Tersimpan".to_string(),
+            };
+            notice(window, &message);
+        }
+
+        pub fn set_savings_filter(&self, window: &MainWindow, index: i32) {
+            window.set_manage_savings_filter(index);
+            self.render_savings(window);
+        }
+
+        pub fn manage_kind_changed(&self, window: &MainWindow, index: i32) {
+            window.set_manage_kind_index(index);
+            if window.get_settings_page() == 4 {
+                self.render_categories(window);
+            } else if window.get_settings_page() == 7 {
+                self.render_recurring(window);
+            }
+        }
+    }
+
     pub fn amount_font_scale(value: &str) -> f32 {
         let length = value.chars().count().max(9) as f32;
         (9.0 / length).clamp(0.4, 1.0)
@@ -1336,6 +2588,34 @@ mod data {
             assert_eq!(bounded_calc_value(9, f64::NAN), 1.0);
             assert_eq!(calc_text(0, 150_000.0), "150000");
             assert_eq!(calc_text(9, 0.5), "0.5");
+        }
+
+        #[test]
+        fn manage_date_clamps_invalid_values() {
+            assert_eq!(
+                Controller::manage_date("31", "2", "2026"),
+                NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
+            );
+            assert_eq!(
+                Controller::manage_date("99", "13", "bukan"),
+                NaiveDate::from_ymd_opt(Local::now().year(), 12, 31).unwrap()
+            );
+        }
+
+        #[test]
+        fn manage_money_and_style_helpers() {
+            assert_eq!(Controller::manage_value("Rp 1.500.000"), 1_500_000);
+            assert_eq!(Controller::manage_value("abc"), 0);
+            assert_eq!(
+                Controller::manage_amount_text(25_000),
+                SharedString::from("25000")
+            );
+            assert_eq!(Controller::manage_icon_name(5, true), "clock");
+            assert_eq!(Controller::manage_icon_name(0, false), "card");
+            assert_eq!(Controller::manage_color(0, false), "#38a3a5");
+            assert_eq!(Controller::manage_color(0, true), "#ff9f68");
+            assert_eq!(Controller::manage_color_index("#FF9F68", true), 0);
+            assert_eq!(Controller::manage_color_index("#38a3a5", false), 0);
         }
 
         #[test]
@@ -1767,6 +3047,126 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     run_calculator(&window);
+                }
+            }
+        });
+
+        window.on_open_settings({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_settings(&window);
+                }
+            }
+        });
+        window.on_settings_back({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.settings_back(&window);
+                }
+            }
+        });
+        window.on_close_settings({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.close_settings(&window);
+                }
+            }
+        });
+        window.on_open_manage({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |page| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_manage(&window, page);
+                }
+            }
+        });
+        window.on_open_manage_sheet({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |kind, id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_manage_sheet(&window, kind, id);
+                }
+            }
+        });
+        window.on_manage_open_picker({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |target| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_open_picker(&window, target);
+                }
+            }
+        });
+        window.on_manage_pick({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id, target| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_pick(&window, id, target);
+                }
+            }
+        });
+        window.on_manage_toggle({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_toggle(&window, id);
+                }
+            }
+        });
+        window.on_manage_move({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id, direction| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_move(&window, id, direction);
+                }
+            }
+        });
+        window.on_manage_secondary({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_secondary(&window, id, &notice);
+                }
+            }
+        });
+        window.on_manage_save({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_save(&window, &notice);
+                }
+            }
+        });
+        window.on_set_savings_filter({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |index| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.set_savings_filter(&window, index);
+                }
+            }
+        });
+        window.on_manage_kind_changed({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |index| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.manage_kind_changed(&window, index);
                 }
             }
         });

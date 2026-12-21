@@ -3,7 +3,7 @@ import { Theme } from "theme.slint";
 import { Slider } from "std-widgets.slint";
 import {
     Button, ButtonTone, CalcResult, Card, Chip, ChipTone, Choice, ChoiceRow, EmptyState,
-    HeaderIconButton, Icon, IconName, NavItem, ReportCategory, ReportPoint,
+    HeaderIconButton, Icon, IconName, ManageItem, ManageRow, NavItem, ReportCategory, ReportPoint,
     SectionHeading, TxRow, TxRowView,
 } from "components.slint";
 
@@ -594,6 +594,266 @@ component CalculatorCard inherits Rectangle {
     }
 }
 
+component SettingsItem inherits Rectangle {
+    in property <float> scale: 1;
+    in property <IconName> icon: IconName.wallet;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <string> badge: "";
+    callback clicked();
+
+    height: 92px * root.scale;
+    border-radius: Theme.card-radius * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 8px * root.scale;
+        padding: 10px * root.scale;
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 44px * root.scale;
+            height: 44px * root.scale;
+            border-radius: 12px * root.scale;
+            background: Theme.primary-soft;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    alignment: center;
+                    Icon {
+                        name: root.icon;
+                        size: 21px * root.scale;
+                        tint: Theme.primary-dark;
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            vertical-stretch: 0;
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.title;
+                font-size: 14px * root.scale;
+                font-weight: 700;
+                color: Theme.text;
+                wrap: no-wrap;
+                overflow: elide;
+            }
+            Text {
+                text: root.subtitle;
+                font-size: 12px * root.scale;
+                color: Theme.muted;
+                wrap: word-wrap;
+            }
+        }
+        if root.badge != "" : Chip {
+            scale: root.scale * 0.85;
+            text: root.badge;
+            tone: ChipTone.neutral;
+        }
+        if root.badge == "" : Icon {
+            name: IconName.chevron;
+            size: 18px * root.scale;
+            tint: Theme.icon-muted;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ManagePill inherits Rectangle {
+    in property <float> scale: 1;
+    in property <string> text;
+    in property <bool> active: false;
+    callback clicked();
+
+    height: 40px * root.scale;
+    border-radius: Theme.control-radius * root.scale;
+    background: root.active ? Theme.primary : Theme.field;
+    border-width: root.active ? 0 : 1px;
+    border-color: Theme.line;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        padding-left: 6px * root.scale;
+        padding-right: 6px * root.scale;
+        Text {
+            text: root.text;
+            font-size: 12px * root.scale;
+            font-weight: 600;
+            color: root.active ? Theme.card : Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: no-wrap;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ManageDateBox inherits Rectangle {
+    in property <float> scale: 1;
+    in property <string> label;
+    in-out property <string> value;
+
+    height: 58px * root.scale;
+    background: Theme.field;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    VerticalLayout {
+        padding: 4px * root.scale;
+        spacing: 0px;
+        Text {
+            text: root.label;
+            font-size: 11px * root.scale;
+            color: Theme.muted;
+            horizontal-alignment: center;
+        }
+        TextInput {
+            text <=> root.value;
+            input-type: number;
+            font-size: 16px * root.scale;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component ManageDate inherits Rectangle {
+    in property <float> scale: 1;
+    in property <string> label: "Tanggal";
+    in-out property <string> day: "01";
+    in-out property <string> month: "12";
+    in-out property <string> year: "2026";
+
+    height: 84px * root.scale;
+    VerticalLayout {
+        spacing: 4px * root.scale;
+        Text {
+            text: root.label;
+            font-size: 13px * root.scale;
+            font-weight: 600;
+            color: Theme.muted;
+        }
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 6px * root.scale;
+            ManageDateBox {
+                scale: root.scale;
+                label: "Hari";
+                value <=> root.day;
+            }
+            ManageDateBox {
+                scale: root.scale;
+                label: "Bulan";
+                value <=> root.month;
+            }
+            ManageDateBox {
+                scale: root.scale;
+                horizontal-stretch: 2;
+                label: "Tahun";
+                value <=> root.year;
+            }
+        }
+    }
+}
+
+component ManageField inherits Rectangle {
+    in property <float> scale: 1;
+    in property <string> label;
+    in-out property <string> value;
+    in property <bool> number: false;
+
+    height: 76px * root.scale;
+    VerticalLayout {
+        spacing: 6px * root.scale;
+        Text {
+            text: root.label;
+            font-size: 13px * root.scale;
+            font-weight: 600;
+            color: Theme.muted;
+        }
+        Rectangle {
+            height: 44px * root.scale;
+            background: Theme.field;
+            border-width: 1px;
+            border-color: Theme.line;
+            border-radius: Theme.control-radius * root.scale;
+            TextInput {
+                x: 12px * root.scale;
+                y: 0;
+                width: parent.width - 24px * root.scale;
+                height: parent.height;
+                text <=> root.value;
+                input-type: root.number ? InputType.number : InputType.text;
+                font-size: 15px * root.scale;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+    }
+}
+
+component ManageReorderRow inherits Rectangle {
+    in property <float> scale: 1;
+    in property <int> id;
+    in property <string> title;
+    in property <bool> up-disabled: false;
+    in property <bool> down-disabled: false;
+    callback move(int, int);
+
+    height: 56px * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 8px * root.scale;
+        padding-left: 12px * root.scale;
+        padding-right: 12px * root.scale;
+        Text {
+            text: root.title;
+            font-size: 14px * root.scale;
+            font-weight: 600;
+            color: Theme.text;
+            horizontal-stretch: 1;
+            wrap: no-wrap;
+            overflow: elide;
+        }
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            opacity: root.up-disabled ? 0.35 : 1;
+            ManagePill {
+                scale: root.scale;
+                text: "↑";
+                clicked => { root.move(root.id, -1); }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            opacity: root.down-disabled ? 0.35 : 1;
+            ManagePill {
+                scale: root.scale;
+                text: "↓";
+                clicked => { root.move(root.id, 1); }
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
     background: Theme.bg;
@@ -717,6 +977,47 @@ export component MainWindow inherits Window {
     in-out property <float> calc-slider-9: 1;
     in-out property <float> calc-slider-10: 30000;
 
+    in-out property <bool> settings-open: false;
+    in-out property <int> settings-page: 0;
+    in-out property <string> settings-balance-label: "Saldo: Rp 0";
+    in-out property <bool> manage-sheet-open: false;
+    in-out property <int> manage-kind: 0;
+    in-out property <int> manage-id: 0;
+    in-out property <string> manage-title: "";
+    in-out property <string> manage-eyebrow: "";
+    in-out property <string> manage-name: "";
+    in-out property <string> manage-amount: "0";
+    in-out property <string> manage-amount-2: "0";
+    in-out property <string> manage-note: "";
+    in-out property <string> manage-count: "1";
+    in-out property <int> manage-kind-index: 0;
+    in-out property <int> manage-option: 2;
+    in-out property <bool> manage-flag: false;
+    in-out property <int> manage-mode: 0;
+    in-out property <string> manage-day: "01";
+    in-out property <string> manage-month: "12";
+    in-out property <string> manage-year: "2026";
+    in-out property <string> manage-end-day: "31";
+    in-out property <string> manage-end-month: "12";
+    in-out property <string> manage-end-year: "2026";
+    in-out property <int> manage-selected: -1;
+    in-out property <int> manage-selected-2: -1;
+    in-out property <string> manage-selected-label: "Pilih";
+    in-out property <string> manage-selected-2-label: "Pilih";
+    in-out property <int> manage-icon-index: 0;
+    in-out property <int> manage-color-index: 0;
+    in-out property <[ManageItem]> manage-items: [];
+    in-out property <[Choice]> manage-budget-categories: [];
+    in-out property <int> manage-budget-selected: 0;
+    in-out property <string> manage-hero-title: "";
+    in-out property <string> manage-hero-value: "";
+    in-out property <string> manage-hero-badge: "";
+    in-out property <int> manage-savings-filter: 0;
+    in-out property <bool> manage-picker-open: false;
+    in-out property <string> manage-picker-title: "Pilih";
+    in-out property <[Choice]> manage-picker-choices: [];
+    in-out property <int> manage-picker-target: 0;
+
     callback request-refresh();
     callback refresh-report();
     callback set-report-period(int);
@@ -748,6 +1049,20 @@ export component MainWindow inherits Window {
     callback calc-text-edited(int, string);
     callback calc-slider-changed(int, float);
     callback run-calculator();
+    callback open-settings();
+    callback settings-back();
+    callback close-settings();
+    callback open-manage(int);
+    callback open-manage-sheet(int, int);
+    callback manage-open-picker(int);
+    callback manage-pick(int, int);
+    callback manage-toggle(int);
+    callback manage-move(int, int);
+    callback manage-primary(int);
+    callback manage-secondary(int);
+    callback manage-save();
+    callback set-savings-filter(int);
+    callback manage-kind-changed(int);
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -779,6 +1094,18 @@ export component MainWindow inherits Window {
     out property <IconName> calc-icon: root.calc-kind == 0 ? IconName.repeat :
         root.calc-kind == 1 ? IconName.chart :
         root.calc-kind == 2 ? IconName.clock : IconName.flame;
+
+    out property <string> settings-title: root.settings-page == 1 ? "Pengaturan" :
+        root.settings-page == 2 ? "Pengelolaan Keuangan" :
+        root.settings-page == 3 ? "Kelola Dompet" :
+        root.settings-page == 4 ? "Kelola Kategori" :
+        root.settings-page == 5 ? "Kelola Anggaran" :
+        root.settings-page == 6 ? "Target Tabungan" : "Transaksi Rutin";
+    out property <string> settings-eyebrow: root.settings-page == 1 ? "CATURO" : "PENGATURAN";
+    out property <length> manage-sheet-height: min(root.height * 0.92, 780px * root.scale + root.bottom-inset);
+    out property <bool> manage-is-form: root.manage-kind == 1 || root.manage-kind == 5 ||
+        root.manage-kind == 8 || root.manage-kind == 10 || root.manage-kind == 11 ||
+        root.manage-kind == 13 || root.manage-kind == 4 || root.manage-kind == 15;
 
     out property <string> tab-title: root.active-tab == 0 ? "Beranda" :
         root.active-tab == 1 ? "Asisten" :
@@ -814,7 +1141,16 @@ export component MainWindow inherits Window {
                 } else {
                     root.back-guard = true;
                     back-timer.running = true;
-                    if (root.calc-sheet-open) {
+                    if (root.manage-picker-open) {
+                        root.manage-picker-open = false;
+                    } else if (root.manage-sheet-open) {
+                        root.manage-sheet-open = false;
+                    } else if (root.settings-open && root.settings-page > 1) {
+                        root.manage-savings-filter = 0;
+                        root.open-manage(2);
+                    } else if (root.settings-open) {
+                        root.settings-open = false;
+                    } else if (root.calc-sheet-open) {
                         root.calc-sheet-open = false;
                     } else if (root.report-filter-sheet-open) {
                         root.report-filter-sheet-open = false;
@@ -907,7 +1243,7 @@ export component MainWindow inherits Window {
                     HeaderIconButton {
                         scale: root.scale;
                         name: IconName.settings;
-                        clicked => { root.show-notice("Pengaturan — Segera hadir"); }
+                        clicked => { root.open-settings(); }
                     }
                 }
                 Text {
@@ -2975,6 +3311,1079 @@ export component MainWindow inherits Window {
                         scale: root.scale;
                         horizontal-stretch: 1;
                         clicked => { root.run-calculator(); }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.settings-open : Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            Rectangle {
+                height: 88px * root.scale + root.top-inset;
+                background: Theme.card;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    padding-top: 16px * root.scale + root.top-inset;
+                    padding-bottom: 8px * root.scale;
+                    padding-left: 16px * root.scale;
+                    padding-right: 16px * root.scale;
+                    spacing: 12px * root.scale;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
+                        width: 44px * root.scale;
+                        height: 44px * root.scale;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 12px * root.scale;
+                        Icon {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            name: IconName.back;
+                            size: 20px * root.scale;
+                            tint: Theme.text;
+                        }
+                        TouchArea {
+                            clicked => { root.settings-back(); }
+                        }
+                    }
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        Text {
+                            text: root.settings-eyebrow;
+                            font-size: 13px * root.scale;
+                            font-weight: 600;
+                            letter-spacing: 0.78px * root.scale;
+                            color: Theme.primary-dark;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: root.settings-title;
+                            font-size: 24px * root.scale;
+                            font-weight: 700;
+                            color: Theme.text;
+                            wrap: no-wrap;
+                            overflow: elide;
+                        }
+                    }
+                    if root.settings-page == 3 || root.settings-page == 4 : Text {
+                        text: "Atur urutan";
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        color: Theme.primary-dark;
+                        vertical-alignment: center;
+                        TouchArea {
+                            clicked => {
+                                root.open-manage-sheet(root.settings-page == 3 ? 3 : 7, 0);
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 3px * root.scale;
+                    height: 3px * root.scale;
+                    background: Theme.primary;
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 12px * root.scale;
+                    padding: 16px * root.scale;
+                    padding-bottom: 100px * root.scale;
+
+                    if root.settings-page == 1 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.card;
+                            title: "Hubungkan ke Web (PC)";
+                            subtitle: "Buka dashboard & laporan di PC";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Hubungkan ke Web — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.file;
+                            title: "Akun & Profil";
+                            subtitle: "Profil, akun, sinkronisasi, dan paket Pro";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Akun & Profil — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.wallet;
+                            title: "Pengelolaan Keuangan";
+                            subtitle: "Dompet, kategori, anggaran, dan tabungan";
+                            clicked => { root.open-manage(2); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.sync;
+                            title: "Otomatisasi";
+                            subtitle: "Impor otomatis, notifikasi, dan koneksi";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Otomatisasi — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.sliders;
+                            title: "Tampilan & Format";
+                            subtitle: "Mata uang, tema, widget, dan urutan";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Tampilan & Format — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.check;
+                            title: "Keamanan & Privasi";
+                            subtitle: "PIN, izin aplikasi, dan kontrol data";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Keamanan & Privasi — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.settings;
+                            title: "Tingkat Lancar";
+                            subtitle: "Bantuan, info aplikasi, dan opsi tambahan";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Tingkat Lancar — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.star;
+                            title: "Upgrade ke caturo Pro";
+                            subtitle: "Mulai dari Rp12.500/bulan (Hemat s.d. 57%)";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("caturo Pro — Segera hadir"); }
+                        }
+                    }
+
+                    if root.settings-page == 2 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Card {
+                            scale: root.scale;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 12px * root.scale;
+                                padding: 12px * root.scale;
+                                Rectangle {
+                                    horizontal-stretch: 0;
+                                    vertical-stretch: 0;
+                                    width: 44px * root.scale;
+                                    height: 44px * root.scale;
+                                    border-radius: 12px * root.scale;
+                                    background: Theme.primary-soft;
+                                    VerticalLayout {
+                                        alignment: center;
+                                        HorizontalLayout {
+                                            cross-axis-alignment: center;
+                                            alignment: center;
+                                            Icon { name: IconName.wallet; size: 21px * root.scale; tint: Theme.primary-dark; }
+                                        }
+                                    }
+                                }
+                                VerticalLayout {
+                                    horizontal-stretch: 1;
+                                    alignment: center;
+                                    Text { text: "Pengelolaan Keuangan"; font-size: 15px * root.scale; font-weight: 700; color: Theme.text; }
+                                    Text { text: "Dompet, kategori, anggaran, dan tabungan"; font-size: 12px * root.scale; color: Theme.muted; wrap: word-wrap; }
+                                }
+                            }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.sliders;
+                            title: "Kelola Kategori";
+                            subtitle: "Tambah, edit, atau hapus kategori transaksi";
+                            clicked => { root.open-manage(4); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.wallet;
+                            title: "Kelola Dompet";
+                            subtitle: "Atur dompet dan pembagian uang Anda";
+                            clicked => { root.open-manage(3); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.chart;
+                            title: "Kelola Anggaran";
+                            subtitle: "Buat dan pantau batas pengeluaran Anda";
+                            clicked => { root.open-manage(5); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.star;
+                            title: "Target Tabungan";
+                            subtitle: "Rencanakan dan pantau target menabung bersama";
+                            clicked => { root.open-manage(6); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.repeat;
+                            title: "Transaksi Rutin";
+                            subtitle: "Gaji, cicilan, sewa, tagihan — dicatat sesuai jadwal";
+                            clicked => { root.open-manage(7); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.file;
+                            title: "Impor dari CSV";
+                            subtitle: "Pindahkan catatan dari aplikasi lain atau mutasi bank";
+                            badge: "Segera hadir";
+                            clicked => { root.show-notice("Impor dari CSV — Segera hadir"); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.card;
+                            title: "Sesuaikan Saldo";
+                            subtitle: root.settings-balance-label;
+                            clicked => { root.open-manage-sheet(15, 0); }
+                        }
+                    }
+
+                    if root.settings-page == 3 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Text {
+                            text: "Dompet menyimpan saldo dan membantu memisahkan uang sesuai kebutuhan.";
+                            font-size: 14px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Button {
+                            scale: root.scale;
+                            tone: ButtonTone.secondary;
+                            text: "Transfer Antar Dompet";
+                            show-icon: true;
+                            icon-name: IconName.transfer;
+                            clicked => { root.open-manage-sheet(4, 0); }
+                        }
+                        if root.manage-items.length > 0 : Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                for item in root.manage-items : ManageRow {
+                                    scale: root.scale;
+                                    id: item.id;
+                                    title: item.title;
+                                    subtitle: item.subtitle;
+                                    badge: item.badge;
+                                    value: item.value;
+                                    meta: item.meta;
+                                    icon: item.icon;
+                                    primary-label: "Edit";
+                                    secondary-label: "Hapus";
+                                    primary(id) => { root.open-manage-sheet(1, id); }
+                                    secondary(id) => { root.open-manage-sheet(2, id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.settings-page == 4 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Rectangle {
+                            height: 48px * root.scale;
+                            border-radius: 14px * root.scale;
+                            background: Theme.primary-soft;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 4px * root.scale;
+                                padding: 4px * root.scale;
+                                ManagePill {
+                                    scale: root.scale;
+                                    horizontal-stretch: 1;
+                                    text: "Pengeluaran";
+                                    active: root.manage-kind-index == 0;
+                                    clicked => { root.manage-kind-changed(0); }
+                                }
+                                ManagePill {
+                                    scale: root.scale;
+                                    horizontal-stretch: 1;
+                                    text: "Pemasukan";
+                                    active: root.manage-kind-index == 1;
+                                    clicked => { root.manage-kind-changed(1); }
+                                }
+                            }
+                        }
+                        if root.manage-items.length > 0 : Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                for item in root.manage-items : ManageRow {
+                                    scale: root.scale;
+                                    id: item.id;
+                                    title: item.title;
+                                    subtitle: item.subtitle;
+                                    value: item.value;
+                                    icon: item.icon;
+                                    primary-label: "Edit";
+                                    secondary-label: "Hapus";
+                                    primary(id) => { root.open-manage-sheet(5, id); }
+                                    secondary(id) => { root.open-manage-sheet(6, id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.settings-page == 5 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        if root.manage-items.length == 0 : Card {
+                            scale: root.scale;
+                            height: 220px * root.scale;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 12px * root.scale;
+                                padding: 16px * root.scale;
+                                EmptyState {
+                                    scale: root.scale;
+                                    name: IconName.chart;
+                                    title: "Belum Ada Anggaran";
+                                    description: "Belum ada anggaran aktif. Buat anggaran untuk kontrol pengeluaran.";
+                                }
+                                Button {
+                                    scale: root.scale;
+                                    text: "Buat Anggaran";
+                                    clicked => { root.open-manage-sheet(8, 0); }
+                                }
+                            }
+                        }
+                        if root.manage-items.length > 0 : Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                for item in root.manage-items : ManageRow {
+                                    scale: root.scale;
+                                    id: item.id;
+                                    title: item.title;
+                                    subtitle: item.subtitle;
+                                    value: item.value;
+                                    meta: item.meta;
+                                    ratio: item.ratio;
+                                    show-ratio: true;
+                                    icon: IconName.chart;
+                                    primary-label: "Edit";
+                                    secondary-label: "Hapus";
+                                    primary(id) => { root.open-manage-sheet(8, id); }
+                                    secondary(id) => { root.open-manage-sheet(9, id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.settings-page == 6 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 6px * root.scale;
+                                padding: 16px * root.scale;
+                                HorizontalLayout {
+                                    cross-axis-alignment: center;
+                                    Text { text: root.manage-hero-title; font-size: 13px * root.scale; color: Theme.muted; horizontal-stretch: 1; }
+                                    Chip { scale: root.scale; text: root.manage-hero-badge; tone: ChipTone.neutral; }
+                                }
+                                Text {
+                                    text: root.manage-hero-value;
+                                    font-size: 28px * root.scale;
+                                    font-weight: 700;
+                                    color: Theme.primary-dark;
+                                    wrap: no-wrap;
+                                    overflow: elide;
+                                }
+                                Text { text: "Disimpan aman di perangkat ini"; font-size: 12px * root.scale; color: Theme.muted; }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Semua"; active: root.manage-savings-filter == 0; clicked => { root.set-savings-filter(0); } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Aktif"; active: root.manage-savings-filter == 1; clicked => { root.set-savings-filter(1); } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Selesai"; active: root.manage-savings-filter == 2; clicked => { root.set-savings-filter(2); } }
+                        }
+                        if root.manage-items.length == 0 : Card {
+                            scale: root.scale;
+                            height: 220px * root.scale;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 12px * root.scale;
+                                padding: 16px * root.scale;
+                                EmptyState {
+                                    scale: root.scale;
+                                    name: IconName.star;
+                                    title: "Belum Ada Target Tabungan";
+                                    description: "Mulai impian finansial Anda dengan membuat target menabung.";
+                                }
+                                Button {
+                                    scale: root.scale;
+                                    text: "Buat Target Pertama";
+                                    clicked => { root.open-manage-sheet(10, 0); }
+                                }
+                            }
+                        }
+                        if root.manage-items.length > 0 : Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                for item in root.manage-items : ManageRow {
+                                    scale: root.scale;
+                                    id: item.id;
+                                    title: item.title;
+                                    subtitle: item.subtitle;
+                                    badge: item.badge;
+                                    value: item.value;
+                                    meta: item.meta;
+                                    ratio: item.ratio;
+                                    show-ratio: true;
+                                    icon: IconName.star;
+                                    primary-label: "Tabung";
+                                    secondary-label: "Hapus";
+                                    primary(id) => { root.open-manage-sheet(11, id); }
+                                    secondary(id) => { root.open-manage-sheet(12, id); }
+                                }
+                            }
+                        }
+                    }
+
+                    if root.settings-page == 7 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        if root.manage-items.length == 0 : Card {
+                            scale: root.scale;
+                            height: 220px * root.scale;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 12px * root.scale;
+                                padding: 16px * root.scale;
+                                EmptyState {
+                                    scale: root.scale;
+                                    name: IconName.repeat;
+                                    title: "Belum Ada Transaksi Rutin";
+                                    description: "Gaji, cicilan, sewa, tagihan — dicatat sesuai jadwal.";
+                                }
+                                Button {
+                                    scale: root.scale;
+                                    text: "Buat Transaksi Rutin";
+                                    clicked => { root.open-manage-sheet(13, 0); }
+                                }
+                            }
+                        }
+                        if root.manage-items.length > 0 : Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                for item in root.manage-items : ManageRow {
+                                    scale: root.scale;
+                                    id: item.id;
+                                    title: item.title;
+                                    subtitle: item.subtitle;
+                                    badge: item.badge;
+                                    value: item.value;
+                                    meta: item.meta;
+                                    icon: IconName.repeat;
+                                    primary-label: "Edit";
+                                    secondary-label: "Hapus";
+                                    primary(id) => { root.open-manage-sheet(13, id); }
+                                    secondary(id) => { root.open-manage-sheet(14, id); }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if root.settings-page >= 3 && root.settings-page <= 7 : Rectangle {
+            x: root.width - 76px * root.scale;
+            y: root.height - 88px * root.scale - root.bottom-inset;
+            width: 56px * root.scale;
+            height: 56px * root.scale;
+            border-radius: 16px * root.scale;
+            background: Theme.primary-fill;
+            drop-shadow-offset-y: 6px * root.scale;
+            drop-shadow-blur: 16px * root.scale;
+            drop-shadow-color: #1f293733;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    alignment: center;
+                    Icon { name: IconName.plus; size: 26px * root.scale; tint: Theme.card; }
+                }
+            }
+            TouchArea {
+                clicked => {
+                    root.open-manage-sheet(
+                        root.settings-page == 3 ? 1 :
+                        root.settings-page == 4 ? 5 :
+                        root.settings-page == 5 ? 8 :
+                        root.settings-page == 6 ? 10 : 13, 0);
+                }
+            }
+        }
+    }
+
+    if root.manage-sheet-open : Rectangle {
+        background: #1f293761;
+        TouchArea {
+            clicked => { root.manage-sheet-open = false; }
+        }
+    }
+    if root.manage-sheet-open : Rectangle {
+        y: root.height - root.manage-sheet-height;
+        height: root.manage-sheet-height;
+        background: Theme.card;
+        border-top-left-radius: Theme.card-radius * root.scale;
+        border-top-right-radius: Theme.card-radius * root.scale;
+        drop-shadow-offset-y: -8px * root.scale;
+        drop-shadow-blur: 24px * root.scale;
+        drop-shadow-color: #1f293714;
+        VerticalLayout {
+            padding-left: 16px * root.scale;
+            padding-right: 16px * root.scale;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            spacing: 12px * root.scale;
+            Rectangle {
+                height: 16px * root.scale;
+                Rectangle {
+                    x: (parent.width - 40px * root.scale) / 2;
+                    y: 6px * root.scale;
+                    width: 40px * root.scale;
+                    height: 4px * root.scale;
+                    border-radius: 2px * root.scale;
+                    background: #d5dce4;
+                }
+            }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                height: 44px * root.scale;
+                spacing: 16px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: root.manage-eyebrow;
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        letter-spacing: 0.78px * root.scale;
+                        color: Theme.primary-dark;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.manage-title;
+                        font-size: 22px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 44px * root.scale;
+                    height: 44px * root.scale;
+                    border-radius: 12px * root.scale;
+                    background: Theme.subtle;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        name: IconName.close;
+                        size: 20px * root.scale;
+                        tint: Theme.muted;
+                    }
+                    TouchArea {
+                        clicked => { root.manage-sheet-open = false; }
+                    }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 12px * root.scale;
+
+                    if root.manage-kind == 2 || root.manage-kind == 6 || root.manage-kind == 9 ||
+                        root.manage-kind == 12 || root.manage-kind == 14 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Text {
+                            text: root.manage-note;
+                            font-size: 14px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Button {
+                            scale: root.scale;
+                            text: "Hapus";
+                            tone: ButtonTone.ghost;
+                            danger: true;
+                            clicked => { root.manage-secondary(root.manage-id); }
+                        }
+                        Button {
+                            scale: root.scale;
+                            text: "Batal";
+                            tone: ButtonTone.secondary;
+                            clicked => { root.manage-sheet-open = false; }
+                        }
+                    }
+
+                    if root.manage-kind == 3 || root.manage-kind == 7 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Text {
+                            text: "Pindahkan dengan panah. Urutan berlaku di perangkat ini.";
+                            font-size: 13px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        for item in root.manage-items : ManageReorderRow {
+                            scale: root.scale;
+                            id: item.id;
+                            title: item.title;
+                            move(id, direction) => { root.manage-move(id, direction); }
+                        }
+                        Button {
+                            scale: root.scale;
+                            text: "Selesai";
+                            clicked => { root.manage-sheet-open = false; }
+                        }
+                    }
+
+                    if root.manage-kind == 1 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        ManageField { scale: root.scale; label: "Nama Dompet"; value <=> root.manage-name; }
+                        ManageField {
+                            scale: root.scale;
+                            label: root.manage-id > 0 ? "Saldo Saat Ini (Rp)" : "Total Uang di Dompet (Rp)";
+                            value <=> root.manage-amount;
+                            number: true;
+                        }
+                        Text { text: "Ikon Dompet"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 6px * root.scale;
+                            for i in 6 : ManagePill {
+                                scale: root.scale;
+                                horizontal-stretch: 1;
+                                text: ["Dompet", "Kartu", "Nota", "Ulang", "File", "Jam"][i];
+                                active: root.manage-icon-index == i;
+                                clicked => { root.manage-icon-index = i; }
+                            }
+                        }
+                        Text { text: "Warna Aksen"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            for i in 6 : Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px * root.scale;
+                                border-radius: 10px * root.scale;
+                                background: i == 0 ? #38a3a5 : i == 1 ? #ff9f68 : i == 2 ? #6c8ebf :
+                    i == 3 ? #c0392b : i == 4 ? #1f9d55 : #8a94a3;
+                                border-width: root.manage-color-index == i ? 3px : 0;
+                                border-color: Theme.text;
+                                TouchArea { clicked => { root.manage-color-index = i; } }
+                            }
+                        }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 5 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        ManageField { scale: root.scale; label: "Nama Kategori"; value <=> root.manage-name; }
+                        Rectangle {
+                            height: 48px * root.scale;
+                            border-radius: 14px * root.scale;
+                            background: Theme.primary-soft;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 4px * root.scale;
+                                padding: 4px * root.scale;
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Pengeluaran"; active: root.manage-kind-index == 0; clicked => { root.manage-kind-index = 0; } }
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Pemasukan"; active: root.manage-kind-index == 1; clicked => { root.manage-kind-index = 1; } }
+                            }
+                        }
+                        Text { text: "Ikon Kategori"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 6px * root.scale;
+                            for i in 6 : ManagePill {
+                                scale: root.scale;
+                                horizontal-stretch: 1;
+                                text: ["Kartu", "Atur", "Nota", "Dompet", "Ulang", "Transfer"][i];
+                                active: root.manage-icon-index == i;
+                                clicked => { root.manage-icon-index = i; }
+                            }
+                        }
+                        Text { text: "Warna Aksen"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            for i in 6 : Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px * root.scale;
+                                border-radius: 10px * root.scale;
+                                background: i == 0 ? #ff9f68 : i == 1 ? #38a3a5 : i == 2 ? #6c8ebf :
+                    i == 3 ? #c0392b : i == 4 ? #1f9d55 : #8a94a3;
+                                border-width: root.manage-color-index == i ? 3px : 0;
+                                border-color: Theme.text;
+                                TouchArea { clicked => { root.manage-color-index = i; } }
+                            }
+                        }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 8 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Rectangle {
+                            height: 48px * root.scale;
+                            border-radius: 14px * root.scale;
+                            background: Theme.primary-soft;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 4px * root.scale;
+                                padding: 4px * root.scale;
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Pilih Kategori"; active: !root.manage-flag; clicked => { root.manage-flag = false; } }
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Semua Kategori"; active: root.manage-flag; clicked => { root.manage-flag = true; } }
+                            }
+                        }
+                        ManageField { scale: root.scale; label: "Nama Anggaran (Opsional)"; value <=> root.manage-name; }
+                        if !root.manage-flag : VerticalLayout {
+                            spacing: 8px * root.scale;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 8px * root.scale;
+                                Text { text: "Pilih Kategori"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; horizontal-stretch: 1; wrap: no-wrap; }
+                                Text {
+                                    text: root.manage-budget-selected > 0 ? "Hapus Semua" : "Pilih Semua";
+                                    font-size: 12px * root.scale;
+                                    font-weight: 600;
+                                    color: Theme.primary-dark;
+                                    horizontal-stretch: 0;
+                                    wrap: no-wrap;
+                                    TouchArea { clicked => { root.manage-toggle(-1); } }
+                                }
+                            }
+                            for choice in root.manage-budget-categories : ChoiceRow {
+                                scale: root.scale;
+                                name: IconName.sliders;
+                                title: choice.name;
+                                trailing: choice.detail;
+                                clicked => { root.manage-toggle(choice.id); }
+                            }
+                        }
+                        ManageField { scale: root.scale; label: "Jumlah Anggaran"; value <=> root.manage-amount; number: true; }
+                        Text { text: "Periode Anggaran"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 4px * root.scale;
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Harian"; active: root.manage-option == 0; clicked => { root.manage-option = 0; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Mingguan"; active: root.manage-option == 1; clicked => { root.manage-option = 1; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Bulanan"; active: root.manage-option == 2; clicked => { root.manage-option = 2; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Tahunan"; active: root.manage-option == 3; clicked => { root.manage-option = 3; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Kustom"; active: root.manage-option == 4; clicked => { root.manage-option = 4; } }
+                        }
+                        ManageDate {
+                            scale: root.scale;
+                            label: "Tanggal Mulai";
+                            day <=> root.manage-day;
+                            month <=> root.manage-month;
+                            year <=> root.manage-year;
+                        }
+                        if root.manage-option == 4 : ManageDate {
+                            scale: root.scale;
+                            label: "Tanggal Berakhir";
+                            day <=> root.manage-end-day;
+                            month <=> root.manage-end-month;
+                            year <=> root.manage-end-year;
+                        }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 10 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        ManageField { scale: root.scale; label: "Nama Target"; value <=> root.manage-name; }
+                        ManageField { scale: root.scale; label: "Target Nominal (Rp)"; value <=> root.manage-amount; number: true; }
+                        HorizontalLayout {
+                            spacing: 6px * root.scale;
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "1 Juta"; clicked => { root.manage-amount = "1000000"; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "5 Juta"; clicked => { root.manage-amount = "5000000"; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "10 Juta"; clicked => { root.manage-amount = "10000000"; } }
+                        }
+                        HorizontalLayout {
+                            spacing: 6px * root.scale;
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "25 Juta"; clicked => { root.manage-amount = "25000000"; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "50 Juta"; clicked => { root.manage-amount = "50000000"; } }
+                        }
+                        ManageField { scale: root.scale; label: "Setoran Awal (Rp)"; value <=> root.manage-amount-2; number: true; }
+                        ManageDate {
+                            scale: root.scale;
+                            label: "Target Tanggal";
+                            day <=> root.manage-day;
+                            month <=> root.manage-month;
+                            year <=> root.manage-year;
+                        }
+                        Text { text: "Warna Aksen"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        HorizontalLayout {
+                            spacing: 8px * root.scale;
+                            for i in 6 : Rectangle {
+                                horizontal-stretch: 1;
+                                height: 32px * root.scale;
+                                border-radius: 10px * root.scale;
+                                background: i == 0 ? #38a3a5 : i == 1 ? #ff9f68 : i == 2 ? #6c8ebf :
+                    i == 3 ? #c0392b : i == 4 ? #1f9d55 : #8a94a3;
+                                border-width: root.manage-color-index == i ? 3px : 0;
+                                border-color: Theme.text;
+                                TouchArea { clicked => { root.manage-color-index = i; } }
+                            }
+                        }
+                        ManageField { scale: root.scale; label: "Catatan (Opsional)"; value <=> root.manage-note; }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 11 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        ManageField { scale: root.scale; label: "Jumlah Setoran (Rp)"; value <=> root.manage-amount; number: true; }
+                        ManageDate {
+                            scale: root.scale;
+                            label: "Tanggal Setoran";
+                            day <=> root.manage-day;
+                            month <=> root.manage-month;
+                            year <=> root.manage-year;
+                        }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 13 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Rectangle {
+                            height: 48px * root.scale;
+                            border-radius: 14px * root.scale;
+                            background: Theme.primary-soft;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 4px * root.scale;
+                                padding: 4px * root.scale;
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Pengeluaran"; active: root.manage-kind-index == 0; clicked => { root.manage-kind-index = 0; } }
+                                ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Pemasukan"; active: root.manage-kind-index == 1; clicked => { root.manage-kind-index = 1; } }
+                            }
+                        }
+                        ManageField { scale: root.scale; label: "Nominal"; value <=> root.manage-amount; number: true; }
+                        VerticalLayout {
+                            spacing: 6px * root.scale;
+                            Text { text: "Kategori"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                            ChoiceRow { scale: root.scale; name: IconName.sliders; title: root.manage-selected-label; clicked => { root.manage-open-picker(2); } }
+                        }
+                        VerticalLayout {
+                            spacing: 6px * root.scale;
+                            Text { text: "Dompet (opsional)"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                            ChoiceRow { scale: root.scale; name: IconName.wallet; title: root.manage-selected-2-label; clicked => { root.manage-open-picker(0); } }
+                        }
+                        ManageField { scale: root.scale; label: "Catatan (mis. Gaji, Sewa kos)"; value <=> root.manage-name; }
+                        Text { text: "Ulangi"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        Rectangle {
+                            height: 56px * root.scale;
+                            background: Theme.field;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            border-radius: Theme.control-radius * root.scale;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                spacing: 8px * root.scale;
+                                padding-left: 12px * root.scale;
+                                padding-right: 12px * root.scale;
+                                Text { text: "Setiap"; font-size: 14px * root.scale; color: Theme.text; horizontal-stretch: 0; }
+                                TextInput {
+                                    text <=> root.manage-count;
+                                    input-type: number;
+                                    font-size: 16px * root.scale;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                    vertical-alignment: center;
+                                    min-width: 0px;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 4px * root.scale;
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Hari"; active: root.manage-option == 0; clicked => { root.manage-option = 0; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Minggu"; active: root.manage-option == 1; clicked => { root.manage-option = 1; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Bulan"; active: root.manage-option == 2; clicked => { root.manage-option = 2; } }
+                            ManagePill { scale: root.scale; horizontal-stretch: 1; text: "Tahun"; active: root.manage-option == 3; clicked => { root.manage-option = 3; } }
+                        }
+                        ManageDate {
+                            scale: root.scale;
+                            label: "Mulai";
+                            day <=> root.manage-day;
+                            month <=> root.manage-month;
+                            year <=> root.manage-year;
+                        }
+                        Rectangle {
+                            height: 52px * root.scale;
+                            border-radius: Theme.control-radius * root.scale;
+                            background: root.manage-flag ? Theme.primary-soft : Theme.field;
+                            border-width: 1px;
+                            border-color: Theme.line;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                padding-left: 12px * root.scale;
+                                padding-right: 12px * root.scale;
+                                Text { text: "Tanpa tanggal berakhir"; font-size: 14px * root.scale; color: Theme.text; horizontal-stretch: 1; }
+                                Chip { scale: root.scale; text: root.manage-flag ? "Aktif" : "Atur"; }
+                            }
+                            TouchArea { clicked => { root.manage-flag = !root.manage-flag; } }
+                        }
+                        if !root.manage-flag : ManageDate {
+                            scale: root.scale;
+                            label: "Tanggal Berakhir";
+                            day <=> root.manage-end-day;
+                            month <=> root.manage-end-month;
+                            year <=> root.manage-end-year;
+                        }
+                        Text { text: "Saat jatuh tempo"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                        Rectangle {
+                            height: 68px * root.scale;
+                            border-radius: Theme.control-radius * root.scale;
+                            background: root.manage-mode == 0 ? Theme.primary-soft : Theme.field;
+                            border-width: root.manage-mode == 0 ? 2px : 1px;
+                            border-color: root.manage-mode == 0 ? Theme.primary : Theme.line;
+                            VerticalLayout {
+                                padding: 10px * root.scale;
+                                Text { text: "Ingatkan dulu"; font-size: 14px * root.scale; font-weight: 700; color: Theme.text; }
+                                Text { text: "Notifikasi, lalu catat dengan sekali tap."; font-size: 12px * root.scale; color: Theme.muted; wrap: word-wrap; }
+                            }
+                            TouchArea { clicked => { root.manage-mode = 0; } }
+                        }
+                        Rectangle {
+                            height: 68px * root.scale;
+                            border-radius: Theme.control-radius * root.scale;
+                            background: root.manage-mode == 1 ? Theme.primary-soft : Theme.field;
+                            border-width: root.manage-mode == 1 ? 2px : 1px;
+                            border-color: root.manage-mode == 1 ? Theme.primary : Theme.line;
+                            VerticalLayout {
+                                padding: 10px * root.scale;
+                                Text { text: "Catat otomatis"; font-size: 14px * root.scale; font-weight: 700; color: Theme.text; }
+                                Text { text: "Transaksi langsung tercatat sesuai jadwal."; font-size: 12px * root.scale; color: Theme.muted; wrap: word-wrap; }
+                            }
+                            TouchArea { clicked => { root.manage-mode = 1; } }
+                        }
+                        Button { scale: root.scale; text: "Simpan"; clicked => { root.manage-save(); } }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+
+                    if root.manage-kind == 4 || root.manage-kind == 15 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        if root.manage-kind == 15 : Text {
+                            text: "Atur saldo aktual dompet jika berbeda dengan catatan saat ini.";
+                            font-size: 13px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        VerticalLayout {
+                            spacing: 6px * root.scale;
+                            Text { text: root.manage-kind == 4 ? "Dompet Asal" : "Dompet"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                            ChoiceRow { scale: root.scale; name: IconName.wallet; title: root.manage-selected-label; clicked => { root.manage-open-picker(0); } }
+                        }
+                        if root.manage-kind == 4 : VerticalLayout {
+                            spacing: 6px * root.scale;
+                            Text { text: "Dompet Tujuan"; font-size: 13px * root.scale; font-weight: 600; color: Theme.muted; }
+                            ChoiceRow { scale: root.scale; name: IconName.wallet; title: root.manage-selected-2-label; clicked => { root.manage-open-picker(1); } }
+                        }
+                        ManageField {
+                            scale: root.scale;
+                            label: root.manage-kind == 4 ? "Jumlah Transfer (Rp)" : "Saldo Baru (Rp)";
+                            value <=> root.manage-amount;
+                            number: true;
+                        }
+                        ManageField {
+                            scale: root.scale;
+                            label: root.manage-kind == 4 ? "Catatan (Opsional)" : "Catatan Penyesuaian (Opsional)";
+                            value <=> root.manage-note;
+                        }
+                        Button {
+                            scale: root.scale;
+                            text: root.manage-kind == 4 ? "Transfer" : "Simpan";
+                            clicked => { root.manage-save(); }
+                        }
+                        Button { scale: root.scale; text: "Batal"; tone: ButtonTone.secondary; clicked => { root.manage-sheet-open = false; } }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.manage-picker-open : Rectangle {
+        background: #1f293761;
+        TouchArea {
+            clicked => { root.manage-picker-open = false; }
+        }
+    }
+    if root.manage-picker-open : Rectangle {
+        y: root.height - root.manage-sheet-height;
+        height: root.manage-sheet-height;
+        background: Theme.card;
+        border-top-left-radius: Theme.card-radius * root.scale;
+        border-top-right-radius: Theme.card-radius * root.scale;
+        VerticalLayout {
+            padding-left: 16px * root.scale;
+            padding-right: 16px * root.scale;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            spacing: 12px * root.scale;
+            Rectangle {
+                height: 16px * root.scale;
+                Rectangle {
+                    x: (parent.width - 40px * root.scale) / 2;
+                    y: 6px * root.scale;
+                    width: 40px * root.scale;
+                    height: 4px * root.scale;
+                    border-radius: 2px * root.scale;
+                    background: #d5dce4;
+                }
+            }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                height: 44px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: "CATURO"; font-size: 13px * root.scale; font-weight: 600; color: Theme.primary-dark; }
+                    Text { text: root.manage-picker-title; font-size: 22px * root.scale; font-weight: 700; color: Theme.text; wrap: no-wrap; overflow: elide; }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 44px * root.scale;
+                    height: 44px * root.scale;
+                    border-radius: 12px * root.scale;
+                    background: Theme.subtle;
+                    Icon {
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        name: IconName.close;
+                        size: 20px * root.scale;
+                        tint: Theme.muted;
+                    }
+                    TouchArea { clicked => { root.manage-picker-open = false; } }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px * root.scale;
+                    for choice in root.manage-picker-choices : ChoiceRow {
+                        scale: root.scale;
+                        name: IconName.wallet;
+                        title: choice.name;
+                        detail: choice.detail;
+                        clicked => {
+                            root.manage-pick(choice.id, root.manage-picker-target);
+                            root.manage-picker-open = false;
+                        }
                     }
                 }
             }

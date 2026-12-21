@@ -10,6 +10,7 @@ pub mod recurring;
 pub mod report;
 pub mod repository;
 pub mod utterance;
+pub mod wallet_ops;
 
 pub use balance::{Cashflow, cashflow, total_balance, wallet_balance};
 pub use calculator::{

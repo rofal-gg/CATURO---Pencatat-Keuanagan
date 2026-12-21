@@ -67,6 +67,24 @@ impl Repository {
         })
     }
 
+    pub fn update_wallet(&self, id: i64, wallet: &NewWallet) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE wallets SET name = ?2, icon = ?3, color = ?4,
+                    opening_balance = ?5, sort_order = ?6, is_default = ?7
+             WHERE id = ?1",
+            params![
+                id,
+                wallet.name,
+                wallet.icon,
+                wallet.color,
+                wallet.opening_balance,
+                wallet.sort_order,
+                i64::from(wallet.is_default),
+            ],
+        )?;
+        ensure_updated(changed)
+    }
+
     pub fn delete_wallet(&self, id: i64) -> Result<()> {
         self.conn
             .execute("DELETE FROM wallets WHERE id = ?1", params![id])?;
@@ -116,6 +134,22 @@ impl Repository {
                 map_rows(&mut stmt, [], map_category)
             }
         }
+    }
+
+    pub fn update_category(&self, id: i64, category: &NewCategory) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE categories SET name = ?2, kind = ?3, icon = ?4, color = ?5, sort_order = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                category.name,
+                category.kind.as_str(),
+                category.icon,
+                category.color,
+                category.sort_order,
+            ],
+        )?;
+        ensure_updated(changed)
     }
 
     pub fn delete_category(&self, id: i64) -> Result<()> {
@@ -225,6 +259,24 @@ impl Repository {
         Ok(self.conn.last_insert_rowid())
     }
 
+    pub fn update_budget(&self, id: i64, budget: &NewBudget) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE budgets SET name = ?2, amount = ?3, period = ?4, start_on = ?5, end_on = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                budget.name,
+                budget.amount,
+                budget.period.as_str(),
+                budget.start_on.format("%Y-%m-%d").to_string(),
+                budget
+                    .end_on
+                    .map(|date| date.format("%Y-%m-%d").to_string()),
+            ],
+        )?;
+        ensure_updated(changed)
+    }
+
     pub fn list_budgets(&self) -> Result<Vec<Budget>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, amount, period, start_on, end_on FROM budgets ORDER BY id",
@@ -256,6 +308,14 @@ impl Repository {
         Ok(())
     }
 
+    pub fn clear_budget_categories(&self, budget_id: i64) -> Result<()> {
+        self.conn.execute(
+            "DELETE FROM budget_categories WHERE budget_id = ?1",
+            params![budget_id],
+        )?;
+        Ok(())
+    }
+
     pub fn list_budget_categories(&self, budget_id: i64) -> Result<Vec<i64>> {
         let mut stmt = self.conn.prepare(
             "SELECT category_id FROM budget_categories WHERE budget_id = ?1 ORDER BY category_id",
@@ -282,6 +342,29 @@ impl Repository {
             ],
         )?;
         Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn update_savings_goal(&self, id: i64, goal: &NewSavingsGoal) -> Result<()> {
+        let changed = self.conn.execute(
+            "UPDATE savings_goals SET name = ?2, target = ?3, target_date = ?4,
+                    color = ?5, note = ?6
+             WHERE id = ?1",
+            params![
+                id,
+                goal.name,
+                goal.target,
+                goal.target_date.format("%Y-%m-%d").to_string(),
+                goal.color,
+                goal.note,
+            ],
+        )?;
+        ensure_updated(changed)
+    }
+
+    pub fn delete_savings_goal(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM savings_goals WHERE id = ?1", params![id])?;
+        Ok(())
     }
 
     pub fn list_savings_goals(&self) -> Result<Vec<SavingsGoal>> {
@@ -361,6 +444,36 @@ impl Repository {
         Ok(self.conn.last_insert_rowid())
     }
 
+    pub fn update_recurring(&self, id: i64, recurring: &NewRecurring) -> Result<()> {
+        if recurring.amount <= 0 || recurring.every <= 0 {
+            return Err(Error::InvalidAmount);
+        }
+        let changed = self.conn.execute(
+            "UPDATE recurring SET name = ?2, wallet_id = ?3, category_id = ?4,
+                    kind = ?5, amount = ?6, to_wallet_id = ?7, note = ?8,
+                    every = ?9, unit = ?10, next_on = ?11, end_on = ?12, mode = ?13
+             WHERE id = ?1",
+            params![
+                id,
+                recurring.name,
+                recurring.wallet_id,
+                recurring.category_id,
+                recurring.kind.as_str(),
+                recurring.amount,
+                recurring.to_wallet_id,
+                recurring.note,
+                recurring.every,
+                recurring.unit.as_str(),
+                recurring.next_on.format("%Y-%m-%d").to_string(),
+                recurring
+                    .end_on
+                    .map(|date| date.format("%Y-%m-%d").to_string()),
+                recurring.mode.as_str(),
+            ],
+        )?;
+        ensure_updated(changed)
+    }
+
     pub fn list_recurring(&self) -> Result<Vec<Recurring>> {
         let mut stmt = self.conn.prepare(
             "SELECT id, name, wallet_id, category_id, kind, amount, to_wallet_id, note,
@@ -430,6 +543,14 @@ impl Repository {
             )
             .optional()
             .map_err(Error::from)
+    }
+}
+
+fn ensure_updated(changed: usize) -> Result<()> {
+    if changed == 0 {
+        Err(Error::InvalidTransaction("id"))
+    } else {
+        Ok(())
     }
 }
 
@@ -744,6 +865,197 @@ mod tests {
             NaiveDate::from_ymd_opt(2026, 2, 28).unwrap()
         );
         assert_eq!(recurring.amount, 5_000_000);
+    }
+
+    #[test]
+    fn editing_and_reordering_management_records() {
+        let repo = repo();
+        let original = repo.list_wallets().unwrap().remove(0);
+        repo.insert_wallet(&NewWallet {
+            name: "Cadangan".into(),
+            icon: "wallet".into(),
+            color: "#6c8ebf".into(),
+            opening_balance: 50_000,
+            sort_order: 1,
+            is_default: false,
+        })
+        .unwrap();
+        let cadangan = repo
+            .list_wallets()
+            .unwrap()
+            .into_iter()
+            .find(|wallet| wallet.name == "Cadangan")
+            .unwrap();
+        repo.update_wallet(
+            original.id,
+            &NewWallet {
+                name: "Utama Baru".into(),
+                icon: "card".into(),
+                color: "#38a3a5".into(),
+                opening_balance: 10_000,
+                sort_order: 1,
+                is_default: false,
+            },
+        )
+        .unwrap();
+        let reorder = NewWallet {
+            name: "Utama Baru".into(),
+            icon: "card".into(),
+            color: "#38a3a5".into(),
+            opening_balance: 10_000,
+            sort_order: 2,
+            is_default: true,
+        };
+        repo.update_wallet(original.id, &reorder).unwrap();
+        let wallets = repo.list_wallets().unwrap();
+        assert_eq!(wallets[0].id, cadangan.id);
+        assert_eq!(wallets[1].name, "Utama Baru");
+        assert_eq!(wallets[1].opening_balance, 10_000);
+
+        let category_id = repo
+            .list_categories(Some(CategoryKind::Expense))
+            .unwrap()
+            .remove(0)
+            .id;
+        repo.update_category(
+            category_id,
+            &NewCategory {
+                name: "Belanja".into(),
+                kind: CategoryKind::Expense,
+                icon: "card".into(),
+                color: "#ff9f68".into(),
+                sort_order: 99,
+            },
+        )
+        .unwrap();
+        let category = repo
+            .list_categories(None)
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == category_id)
+            .unwrap();
+        assert_eq!(category.name, "Belanja");
+        assert_eq!(category.sort_order, 99);
+
+        let budget_id = repo
+            .insert_budget(&NewBudget {
+                name: "Awal".into(),
+                amount: 100_000,
+                period: Period::Monthly,
+                start_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                end_on: None,
+            })
+            .unwrap();
+        repo.update_budget(
+            budget_id,
+            &NewBudget {
+                name: "Ubah".into(),
+                amount: 250_000,
+                period: Period::Weekly,
+                start_on: NaiveDate::from_ymd_opt(2026, 12, 7).unwrap(),
+                end_on: Some(NaiveDate::from_ymd_opt(2026, 12, 13).unwrap()),
+            },
+        )
+        .unwrap();
+        let budget = repo
+            .list_budgets()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == budget_id)
+            .unwrap();
+        assert_eq!(budget.name, "Ubah");
+        assert_eq!(budget.amount, 250_000);
+        assert_eq!(budget.period, Period::Weekly);
+
+        let goal_id = repo
+            .insert_savings_goal(&NewSavingsGoal {
+                name: "Liburan".into(),
+                target: 1_000_000,
+                target_date: NaiveDate::from_ymd_opt(2026, 12, 31).unwrap(),
+                color: String::new(),
+                note: String::new(),
+            })
+            .unwrap();
+        repo.insert_savings_entry(
+            goal_id,
+            100_000,
+            NaiveDate::from_ymd_opt(2026, 12, 2).unwrap(),
+        )
+        .unwrap();
+        repo.update_savings_goal(
+            goal_id,
+            &NewSavingsGoal {
+                name: "Liburan Baru".into(),
+                target: 2_000_000,
+                target_date: NaiveDate::from_ymd_opt(2027, 1, 31).unwrap(),
+                color: "#38a3a5".into(),
+                note: "Catatan".into(),
+            },
+        )
+        .unwrap();
+        let goal = repo
+            .list_savings_goals()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == goal_id)
+            .unwrap();
+        assert_eq!(goal.name, "Liburan Baru");
+        assert_eq!(goal.target, 2_000_000);
+        assert_eq!(repo.list_savings_entries(goal_id).unwrap().len(), 1);
+        repo.delete_savings_goal(goal_id).unwrap();
+        assert!(repo.list_savings_entries(goal_id).unwrap().is_empty());
+
+        let recurring_id = repo
+            .insert_recurring(&NewRecurring {
+                name: "Sewa".into(),
+                wallet_id: None,
+                category_id: None,
+                kind: Kind::Expense,
+                amount: 500_000,
+                to_wallet_id: None,
+                note: String::new(),
+                every: 1,
+                unit: RecurringUnit::Month,
+                next_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+                end_on: None,
+                mode: RecurringMode::Remind,
+            })
+            .unwrap();
+        let mut edited = NewRecurring {
+            name: "Sewa".into(),
+            wallet_id: None,
+            category_id: None,
+            kind: Kind::Expense,
+            amount: 500_000,
+            to_wallet_id: None,
+            note: String::new(),
+            every: 1,
+            unit: RecurringUnit::Month,
+            next_on: NaiveDate::from_ymd_opt(2026, 12, 1).unwrap(),
+            end_on: None,
+            mode: RecurringMode::Remind,
+        };
+        edited.name = "Sewa Baru".into();
+        edited.amount = 750_000;
+        edited.every = 2;
+        edited.next_on = NaiveDate::from_ymd_opt(2027, 1, 1).unwrap();
+        edited.mode = RecurringMode::Auto;
+        repo.update_recurring(recurring_id, &edited).unwrap();
+        let recurring = repo
+            .list_recurring()
+            .unwrap()
+            .into_iter()
+            .find(|item| item.id == recurring_id)
+            .unwrap();
+        assert_eq!(recurring.name, "Sewa Baru");
+        assert_eq!(recurring.amount, 750_000);
+        assert_eq!(recurring.every, 2);
+        assert_eq!(recurring.mode, RecurringMode::Auto);
+        edited.amount = 0;
+        assert!(matches!(
+            repo.update_recurring(recurring_id, &edited),
+            Err(Error::InvalidAmount)
+        ));
     }
 
     #[test]
