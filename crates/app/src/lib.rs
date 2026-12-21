@@ -944,13 +944,24 @@ mod data {
             }
         }
 
-        fn manage_icon_name(index: i32, wallet: bool) -> String {
-            let names: [&str; 6] = if wallet {
+        fn manage_icon_names(wallet: bool) -> [&'static str; 6] {
+            if wallet {
                 ["wallet", "card", "receipt", "repeat", "file", "clock"]
             } else {
                 ["card", "sliders", "file", "wallet", "repeat", "transfer"]
-            };
-            names[index.clamp(0, 5) as usize].to_string()
+            }
+        }
+
+        fn manage_icon_name(index: i32, wallet: bool) -> String {
+            Self::manage_icon_names(wallet)[index.clamp(0, 5) as usize].to_string()
+        }
+
+        fn manage_icon_index(name: &str, wallet: bool) -> i32 {
+            let lower = name.to_lowercase();
+            Self::manage_icon_names(wallet)
+                .iter()
+                .position(|value| *value == lower)
+                .unwrap_or(0) as i32
         }
 
         fn manage_color(index: i32, category: bool) -> String {
@@ -1324,7 +1335,7 @@ mod data {
                         window.set_manage_amount(Self::manage_amount_text(
                             wallet_balance(&repo, wallet.id).unwrap_or(0),
                         ));
-                        window.set_manage_icon_index(Self::manage_color_index(&wallet.icon, false));
+                        window.set_manage_icon_index(Self::manage_icon_index(&wallet.icon, true));
                         window
                             .set_manage_color_index(Self::manage_color_index(&wallet.color, false));
                     } else {
@@ -1402,7 +1413,7 @@ mod data {
                     if let Some(category) = category {
                         window.set_manage_name(SharedString::from(category.name));
                         window
-                            .set_manage_icon_index(Self::manage_color_index(&category.icon, true));
+                            .set_manage_icon_index(Self::manage_icon_index(&category.icon, false));
                         window.set_manage_color_index(Self::manage_color_index(
                             &category.color,
                             true,
@@ -2618,6 +2629,21 @@ mod data {
             assert_eq!(Controller::manage_icon_name(5, true), "clock");
             assert_eq!(Controller::manage_icon_name(0, false), "card");
             assert_eq!(Controller::manage_color(0, false), "#38a3a5");
+            for wallet in [true, false] {
+                for index in 0..6 {
+                    assert_eq!(
+                        Controller::manage_icon_index(
+                            &Controller::manage_icon_name(index, wallet),
+                            wallet
+                        ),
+                        index
+                    );
+                }
+            }
+            assert_eq!(Controller::manage_icon_index("card", true), 1);
+            assert_eq!(Controller::manage_icon_index("sliders", false), 1);
+            assert_eq!(Controller::manage_icon_index("transfer", false), 5);
+            assert_eq!(Controller::manage_icon_index("tidak-ada", true), 0);
             assert_eq!(Controller::manage_color(0, true), "#ff9f68");
             assert_eq!(Controller::manage_color_index("#FF9F68", true), 0);
             assert_eq!(Controller::manage_color_index("#38a3a5", false), 0);
