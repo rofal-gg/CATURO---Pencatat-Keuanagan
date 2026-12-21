@@ -1,17 +1,20 @@
 slint::include_modules!();
 
 mod data {
+    use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex};
 
     use std::fs;
     use std::path::Path;
 
+    use caturo_core::backup::{export_backup, import_backup};
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
     use caturo_core::budget::{BudgetStatus, budget_status};
     use caturo_core::calculator::{
         AgeInput, CompoundInput, SmokingInput, SubscriptionInput, age, compound, smoking,
         subscriptions,
     };
+    use caturo_core::csv::{CsvPreview, import_csv, preview_csv};
     use caturo_core::money::{format_rupiah, format_rupiah_compact, parse_amount};
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
@@ -48,6 +51,8 @@ mod data {
     pub struct Controller {
         repo: Arc<Mutex<Repository>>,
         files_dir: String,
+        pending_csv: Arc<Mutex<Option<String>>>,
+        biometric_available: Arc<AtomicBool>,
     }
 
     impl Controller {
@@ -55,7 +60,13 @@ mod data {
             Self {
                 repo: Arc::new(Mutex::new(repo)),
                 files_dir,
+                pending_csv: Arc::new(Mutex::new(None)),
+                biometric_available: Arc::new(AtomicBool::new(false)),
             }
+        }
+
+        pub fn set_biometric_available(&self, available: bool) {
+            self.biometric_available.store(available, Ordering::Relaxed);
         }
 
         pub fn today() -> NaiveDate {
@@ -1060,11 +1071,377 @@ mod data {
             if page == 2 {
                 window.set_manage_savings_filter(0);
                 window.set_settings_page(1);
+            } else if page == 8 {
+                window.set_settings_page(1);
             } else if page > 2 {
                 self.open_manage(window, 2);
             } else {
                 self.close_settings(window);
             }
+        }
+
+        pub fn normalize_pin_input(text: &str) -> String {
+            text.chars()
+                .filter(|digit| digit.is_ascii_digit())
+                .take(caturo_core::pin::PIN_LENGTH)
+                .collect()
+        }
+
+        pub fn pin_mask(length: usize) -> String {
+            std::iter::repeat_n('•', length).collect()
+        }
+
+        pub fn csv_summary_text(preview: &CsvPreview) -> String {
+            format!(
+                "{} baris dibaca · {} baris valid · Pemasukan {} · Pengeluaran {}",
+                preview.total_rows,
+                preview.valid_rows,
+                format_rupiah(preview.income),
+                format_rupiah(preview.expense)
+            )
+        }
+
+        pub fn refresh_security(&self, window: &MainWindow) {
+            let state = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| caturo_core::pin::state(&repo).ok());
+            window.set_biometric_available(self.biometric_available.load(Ordering::Relaxed));
+            let enabled = state.as_ref().is_some_and(|value| value.enabled);
+            let biometric = state
+                .as_ref()
+                .is_some_and(|value| value.biometric && value.enabled);
+            window.set_security_pin_label(if enabled { "Aktif" } else { "Nonaktif" }.into());
+            window
+                .set_security_biometric_label(if biometric { "Aktif" } else { "Nonaktif" }.into());
+        }
+
+        pub fn open_security(&self, window: &MainWindow) {
+            self.refresh_security(window);
+            window.set_settings_page(8);
+            window.set_settings_open(true);
+        }
+
+        pub fn open_pin_sheet(&self, window: &MainWindow, mode: i32) {
+            let effective = if mode == 0 || mode == 2 { mode } else { 1 };
+            window.set_pin_mode(effective);
+            window.set_pin_entry("".into());
+            window.set_pin_mask("".into());
+            window.set_pin_error("".into());
+            window.set_pin_sheet_open(true);
+        }
+
+        pub fn pin_edited(&self, window: &MainWindow, text: &str) {
+            let digits = Self::normalize_pin_input(text);
+            window.set_pin_entry(digits.clone().into());
+            window.set_pin_mask(Self::pin_mask(digits.len()).into());
+            window.set_pin_error("".into());
+        }
+
+        pub fn pin_submit(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let pin = window.get_pin_entry().to_string();
+            let mode = window.get_pin_mode();
+            let Ok(repo) = self.repo.lock() else {
+                notice(window, "Gagal membuka data");
+                return;
+            };
+            let result = if mode == 2 {
+                match caturo_core::pin::check(&repo, &pin, caturo_core::pin::now_epoch()) {
+                    Ok(caturo_core::pin::PinCheck::NotConfigured)
+                    | Ok(caturo_core::pin::PinCheck::Unlocked) => {
+                        caturo_core::pin::clear_pin(&repo)
+                    }
+                    Ok(caturo_core::pin::PinCheck::Wrong { attempts_left }) => {
+                        drop(repo);
+                        window.set_pin_error(
+                            format!("PIN salah. Sisa {attempts_left} percobaan.").into(),
+                        );
+                        window.set_pin_entry("".into());
+                        window.set_pin_mask("".into());
+                        return;
+                    }
+                    Ok(caturo_core::pin::PinCheck::Locked { seconds_left }) => {
+                        drop(repo);
+                        window.set_pin_error(
+                            format!("Dikunci. Coba lagi dalam {seconds_left} detik.").into(),
+                        );
+                        return;
+                    }
+                    Err(error) => Err(error),
+                }
+            } else if caturo_core::pin::is_valid_pin(&pin) {
+                caturo_core::pin::set_pin(&repo, &pin)
+            } else {
+                drop(repo);
+                window.set_pin_error("PIN harus 6 digit angka.".into());
+                return;
+            };
+            drop(repo);
+            match result {
+                Ok(()) => {
+                    window.set_pin_sheet_open(false);
+                    window.set_pin_entry("".into());
+                    window.set_pin_mask("".into());
+                    window.set_pin_error("".into());
+                    self.refresh_security(window);
+                    notice(
+                        window,
+                        if mode == 2 {
+                            "PIN dinonaktifkan"
+                        } else if mode == 1 {
+                            "PIN diperbarui"
+                        } else {
+                            "PIN berhasil dibuat"
+                        },
+                    );
+                }
+                Err(error) => {
+                    window.set_pin_error(format!("Gagal menyimpan PIN: {error}").into());
+                }
+            }
+        }
+
+        pub fn pin_unlock(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let pin = window.get_pin_entry().to_string();
+            let result = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| {
+                    caturo_core::pin::check(&repo, &pin, caturo_core::pin::now_epoch()).ok()
+                })
+                .unwrap_or(caturo_core::pin::PinCheck::NotConfigured);
+            window.set_pin_entry("".into());
+            window.set_pin_mask("".into());
+            match result {
+                caturo_core::pin::PinCheck::NotConfigured
+                | caturo_core::pin::PinCheck::Unlocked => {
+                    window.set_pin_lock_open(false);
+                    window.set_pin_error("".into());
+                    window.set_pin_lock_seconds(0);
+                    if result == caturo_core::pin::PinCheck::Unlocked {
+                        notice(window, "Berhasil dibuka");
+                    }
+                }
+                caturo_core::pin::PinCheck::Wrong { attempts_left } => {
+                    window.set_pin_error(
+                        format!("PIN salah. Sisa {attempts_left} percobaan.").into(),
+                    );
+                }
+                caturo_core::pin::PinCheck::Locked { seconds_left } => {
+                    window.set_pin_error("Terlalu banyak percobaan salah.".into());
+                    window.set_pin_lock_seconds(seconds_left as i32);
+                    window.set_pin_lock_message("PIN dikunci sementara.".into());
+                }
+            }
+        }
+
+        pub fn reset_after_biometric(
+            &self,
+            window: &MainWindow,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            if let Ok(repo) = self.repo.lock() {
+                let _ = caturo_core::pin::reset_failures(&repo);
+            }
+            window.set_pin_lock_open(false);
+            window.set_pin_error("".into());
+            window.set_pin_lock_seconds(0);
+            notice(window, "Berhasil dibuka dengan biometrik");
+        }
+
+        pub fn biometric_setup(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            if !self.biometric_available.load(Ordering::Relaxed) {
+                notice(window, "Biometrik tidak tersedia di perangkat ini");
+                return;
+            }
+            let result =
+                self.repo
+                    .lock()
+                    .ok()
+                    .and_then(|repo| match caturo_core::pin::state(&repo) {
+                        Ok(state) if state.enabled => {
+                            let next = !state.biometric;
+                            caturo_core::pin::set_biometric(&repo, next)
+                                .ok()
+                                .map(|()| next)
+                        }
+                        _ => None,
+                    });
+            match result {
+                Some(true) => notice(window, "Biometrik diaktifkan"),
+                Some(false) => notice(window, "Biometrik dinonaktifkan"),
+                None => notice(window, "Aktifkan PIN terlebih dahulu"),
+            }
+            self.refresh_security(window);
+        }
+
+        pub fn load_csv_preview(
+            &self,
+            window: &MainWindow,
+            text: &str,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            let preview = match preview_csv(text) {
+                Ok(value) => value,
+                Err(error) => {
+                    notice(window, &format!("Gagal membaca CSV: {error}"));
+                    return;
+                }
+            };
+            let problems: Vec<Choice> = preview
+                .problems
+                .iter()
+                .map(|problem| Choice {
+                    id: problem.line as i32,
+                    name: format!("Baris {}", problem.line).into(),
+                    detail: problem.reason.clone().into(),
+                })
+                .collect();
+            if let Ok(mut pending) = self.pending_csv.lock() {
+                *pending = Some(text.to_string());
+            }
+            window.set_csv_summary(Self::csv_summary_text(&preview).into());
+            window.set_csv_problems(ModelRc::new(VecModel::from(problems)));
+            window.set_csv_preview_open(true);
+        }
+
+        pub fn confirm_csv_import(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let text = self
+                .pending_csv
+                .lock()
+                .ok()
+                .and_then(|mut pending| pending.take());
+            let Some(text) = text else {
+                notice(window, "Tidak ada CSV untuk disimpan");
+                return;
+            };
+            let result = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| import_csv(&repo, &text).ok());
+            match result {
+                Some(preview) => {
+                    window.set_csv_preview_open(false);
+                    self.refresh(window);
+                    self.refresh_manage(window);
+                    self.refresh_report(window);
+                    notice(
+                        window,
+                        format!("{} transaksi CSV tersimpan", preview.valid_rows).as_str(),
+                    );
+                }
+                None => notice(window, "Gagal menyimpan CSV"),
+            }
+        }
+
+        pub fn export_backup_file(
+            &self,
+            window: &MainWindow,
+            notice: impl Fn(&MainWindow, &str),
+        ) -> Option<String> {
+            let result = self.repo.lock().ok().and_then(|repo| {
+                let directory = Path::new(&self.files_dir).join("backup");
+                fs::create_dir_all(&directory).ok()?;
+                export_backup(&repo, directory.join("cadangan.db")).ok()?;
+                Some(directory.join("cadangan.db").to_string_lossy().into_owned())
+            });
+            match &result {
+                Some(_) => notice(window, "Pilih lokasi untuk menyimpan cadangan"),
+                None => notice(window, "Gagal membuat cadangan"),
+            }
+            result
+        }
+
+        pub fn apply_backup(
+            &self,
+            window: &MainWindow,
+            path: &str,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            let result = self.repo.lock().ok().and_then(|mut repo| {
+                import_backup(&mut repo, path)
+                    .map_err(|error| error.to_string())
+                    .ok()
+            });
+            let _ = std::fs::remove_file(path);
+            match result {
+                Some(()) => {
+                    self.refresh(window);
+                    self.refresh_manage(window);
+                    self.refresh_report(window);
+                    self.refresh_security(window);
+                    self.check_pin_lock(window);
+                    notice(window, "Cadangan berhasil dipulihkan");
+                }
+                None => notice(window, "Cadangan tidak valid atau gagal dipulihkan"),
+            }
+        }
+
+        pub fn backup_export_notice(
+            &self,
+            window: &MainWindow,
+            message: &str,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            if message.is_empty() {
+                notice(window, "Cadangan berhasil disimpan");
+            } else if let Some(reason) = message.strip_prefix("ERROR: ") {
+                notice(window, &format!("Gagal menyimpan cadangan: {reason}"));
+            } else {
+                notice(window, message);
+            }
+        }
+
+        pub fn clear_local_data(&self, window: &MainWindow, notice: impl Fn(&MainWindow, &str)) {
+            let result = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|mut repo| repo.clear_all().ok());
+            if let Ok(mut pending) = self.pending_csv.lock() {
+                *pending = None;
+            }
+            window.set_clear_confirm_open(false);
+            window.set_pin_lock_open(false);
+            window.set_pin_entry("".into());
+            window.set_pin_mask("".into());
+            window.set_pin_error("".into());
+            window.set_pin_lock_seconds(0);
+            self.refresh(window);
+            self.refresh_manage(window);
+            self.refresh_report(window);
+            self.refresh_security(window);
+            notice(
+                window,
+                if result.is_some() {
+                    "Semua data lokal dihapus"
+                } else {
+                    "Gagal menghapus data lokal"
+                },
+            );
+        }
+
+        pub fn check_pin_lock(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let enabled = caturo_core::pin::is_enabled(&repo).unwrap_or(false);
+            let seconds = caturo_core::pin::seconds_left(&repo, caturo_core::pin::now_epoch())
+                .unwrap_or(0) as i32;
+            drop(repo);
+            window.set_pin_lock_open(enabled);
+            window.set_pin_lock_seconds(seconds);
+            window.set_pin_lock_message(if seconds > 0 {
+                "PIN dikunci sementara.".into()
+            } else {
+                "".into()
+            });
+            window.set_pin_entry("".into());
+            window.set_pin_mask("".into());
+            window.set_pin_error("".into());
         }
 
         pub fn open_manage(&self, window: &MainWindow, page: i32) {
@@ -2678,6 +3055,30 @@ mod data {
             assert_eq!(clean_calc_text(9, "1,5"), "1.5");
             assert_eq!(clean_calc_text(9, "0"), "0");
         }
+
+        #[test]
+        fn pin_input_accepts_six_digits_and_masks_them() {
+            assert_eq!(Controller::normalize_pin_input("ab1c2!3456789"), "123456");
+            assert_eq!(Controller::normalize_pin_input("12"), "12");
+            assert_eq!(Controller::pin_mask(0), "");
+            assert_eq!(Controller::pin_mask(3), "•••");
+            assert_eq!(Controller::pin_mask(6).chars().count(), 6);
+        }
+
+        #[test]
+        fn csv_preview_summary_uses_rupiah_totals() {
+            let preview = CsvPreview {
+                total_rows: 4,
+                valid_rows: 3,
+                problems: Vec::new(),
+                income: 500_000,
+                expense: 25_000,
+            };
+            assert_eq!(
+                Controller::csv_summary_text(&preview),
+                "4 baris dibaca · 3 baris valid · Pemasukan Rp 500.000 · Pengeluaran Rp 25.000"
+            );
+        }
     }
 }
 
@@ -2689,6 +3090,28 @@ mod android_ui {
         show_notice,
     };
     use caturo_core::Repository;
+    use std::sync::{Mutex, OnceLock};
+
+    static WINDOW: OnceLock<Mutex<Option<slint::Weak<MainWindow>>>> = OnceLock::new();
+    static CONTROLLER: OnceLock<Mutex<Option<Controller>>> = OnceLock::new();
+
+    fn dispatch(action: impl FnOnce(&MainWindow, &Controller) + Send + 'static) {
+        let (Some(weak), Some(controller)) = (
+            WINDOW
+                .get()
+                .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone())),
+            CONTROLLER
+                .get()
+                .and_then(|slot| slot.lock().ok().and_then(|guard| guard.clone())),
+        ) else {
+            return;
+        };
+        let _ = slint::invoke_from_event_loop(move || {
+            if let Some(window) = weak.upgrade() {
+                action(&window, &controller);
+            }
+        });
+    }
 
     fn java_static_string(app: &slint::android::AndroidApp, method: &str) -> Option<String> {
         let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
@@ -2713,6 +3136,64 @@ mod android_ui {
 
     fn files_dir(app: &slint::android::AndroidApp) -> Option<String> {
         java_static_string(app, "filesDir")
+    }
+
+    fn java_static_void(app: &slint::android::AndroidApp, method: &str) {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+            return;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            env.call_static_method(class, method, "()V", &[])
+        })();
+        std::mem::forget(activity);
+        if let Err(error) = result {
+            eprintln!("Gagal memanggil {method}: {error}");
+        }
+    }
+
+    fn java_static_bool(app: &slint::android::AndroidApp, method: &str) -> Option<bool> {
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let value = env.call_static_method(class, method, "()Z", &[])?;
+            value.b().map(|result| result != 0)
+        })();
+        std::mem::forget(activity);
+        result.ok()
+    }
+
+    fn create_backup_document(app: &slint::android::AndroidApp, source: &str) {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+            return;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let value = env.new_string(source)?;
+            env.call_static_method(
+                class,
+                "createBackup",
+                "(Ljava/lang/String;)V",
+                &[jni::objects::JValue::Object(&value)],
+            )
+        })();
+        std::mem::forget(activity);
+        if let Err(error) = result {
+            eprintln!("Gagal membuat dokumen cadangan: {error}");
+        }
     }
 
     fn share_text(app: &slint::android::AndroidApp, subject: &str, text: &str) {
@@ -2803,6 +3284,82 @@ mod android_ui {
     ) {
     }
 
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onCsvSelected(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        value: jni::objects::JString<'_>,
+    ) {
+        let path = env
+            .get_string(&value)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if let Some(reason) = path.strip_prefix("ERROR: ") {
+                show_notice(window, &format!("Gagal memilih CSV: {reason}"));
+                return;
+            }
+            match std::fs::read_to_string(&path) {
+                Ok(text) => controller.load_csv_preview(window, &text, show_notice),
+                Err(_) => show_notice(window, "Gagal membaca file CSV"),
+            }
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onBackupSelected(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        value: jni::objects::JString<'_>,
+    ) {
+        let path = env
+            .get_string(&value)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if let Some(reason) = path.strip_prefix("ERROR: ") {
+                show_notice(window, &format!("Gagal memilih cadangan: {reason}"));
+                return;
+            }
+            controller.apply_backup(window, &path, show_notice);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onBackupExported(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        value: jni::objects::JString<'_>,
+    ) {
+        let message = env
+            .get_string(&value)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            controller.backup_export_notice(window, &message, show_notice);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onBiometricResult(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        success: bool,
+        value: jni::objects::JString<'_>,
+    ) {
+        let message = env
+            .get_string(&value)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if success {
+                controller.reset_after_biometric(window, show_notice);
+            } else if message != "Batal" && !message.is_empty() {
+                window.set_pin_error(message.clone().into());
+            }
+        });
+    }
+
     pub fn run(app: slint::android::AndroidApp) {
         let directory = files_dir(&app).unwrap_or_default();
         let database = if directory.is_empty() {
@@ -2815,6 +3372,10 @@ mod android_ui {
 
         let window = MainWindow::new().unwrap();
         window.set_date_text(device_date(&app).unwrap_or_default().into());
+        controller
+            .set_biometric_available(java_static_bool(&app, "biometricAvailable").unwrap_or(false));
+        let _ = WINDOW.set(Mutex::new(Some(window.as_weak())));
+        let _ = CONTROLLER.set(Mutex::new(Some(controller.clone())));
 
         let exit_app = app.clone();
         window.on_exit_app(move || finish_activity(exit_app.clone()));
@@ -2823,6 +3384,7 @@ mod android_ui {
         Controller::set_report_date(&window, 1, today);
         Controller::set_report_date(&window, 2, today);
         controller.refresh(&window);
+        controller.check_pin_lock(&window);
 
         let notice = |window: &MainWindow, message: &str| show_notice(window, message);
 
@@ -3221,6 +3783,109 @@ mod android_ui {
                     controller.manage_kind_changed(&window, index);
                 }
             }
+        });
+
+        window.on_open_security({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_security(&window);
+                }
+            }
+        });
+        window.on_open_pin_sheet({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |mode| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_pin_sheet(&window, mode);
+                }
+            }
+        });
+        window.on_pin_edited({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |text| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.pin_edited(&window, &text);
+                }
+            }
+        });
+        window.on_pin_submit({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.pin_submit(&window, &notice);
+                }
+            }
+        });
+        window.on_import_csv({
+            let app = app.clone();
+            move || java_static_void(&app, "pickCsv")
+        });
+        window.on_confirm_csv_import({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.confirm_csv_import(&window, &notice);
+                }
+            }
+        });
+        window.on_export_backup({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    if let Some(source) = controller.export_backup_file(&window, &notice) {
+                        create_backup_document(&app, &source);
+                    }
+                }
+            }
+        });
+        window.on_restore_backup({
+            let app = app.clone();
+            move || java_static_void(&app, "pickBackup")
+        });
+        window.on_clear_data({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.clear_local_data(&window, &notice);
+                }
+            }
+        });
+        window.on_biometric_setup({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.biometric_setup(&window, &notice);
+                }
+            }
+        });
+        window.on_unlock_pin({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let notice = notice.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.pin_unlock(&window, &notice);
+                }
+            }
+        });
+        window.on_unlock_biometric({
+            let app = app.clone();
+            move || java_static_void(&app, "authenticateBiometric")
         });
 
         window.run().unwrap();

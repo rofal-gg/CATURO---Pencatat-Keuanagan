@@ -1,3 +1,4 @@
+pub mod backup;
 pub mod balance;
 pub mod budget;
 pub mod calculator;
@@ -6,6 +7,7 @@ pub mod error;
 pub mod migrations;
 pub mod models;
 pub mod money;
+pub mod pin;
 pub mod recurring;
 pub mod report;
 pub mod repository;

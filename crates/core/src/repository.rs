@@ -4,7 +4,7 @@ use chrono::{NaiveDate, Utc};
 use rusqlite::{Connection, OptionalExtension, Row, Statement, params};
 
 use crate::error::{Error, Result};
-use crate::migrations::migrate;
+use crate::migrations::{migrate, seed_categories, seed_wallet};
 use crate::models::*;
 
 pub struct Repository {
@@ -30,6 +30,26 @@ impl Repository {
 
     pub fn connection_mut(&mut self) -> &mut Connection {
         &mut self.conn
+    }
+
+    pub fn clear_all(&mut self) -> Result<()> {
+        let tx = self.conn.transaction()?;
+        tx.execute_batch(
+            "DELETE FROM savings_entries;
+             DELETE FROM budget_categories;
+             DELETE FROM transactions;
+             DELETE FROM recurring;
+             DELETE FROM budgets;
+             DELETE FROM savings_goals;
+             DELETE FROM wallets;
+             DELETE FROM categories;
+             DELETE FROM settings;
+             DELETE FROM sqlite_sequence;",
+        )?;
+        seed_wallet(&tx)?;
+        seed_categories(&tx)?;
+        tx.commit()?;
+        Ok(())
     }
 
     pub fn insert_wallet(&self, wallet: &NewWallet) -> Result<i64> {

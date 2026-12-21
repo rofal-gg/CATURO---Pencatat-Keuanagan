@@ -34,6 +34,14 @@ public class MainActivity extends NativeActivity {
 
     public native void onSttStatus(String message);
 
+    public native void onCsvSelected(String path);
+
+    public native void onBackupSelected(String path);
+
+    public native void onBackupExported(String message);
+
+    public native void onBiometricResult(boolean success, String message);
+
     public static void pick() {
         ModelPicker.pick();
     }
@@ -50,6 +58,26 @@ public class MainActivity extends NativeActivity {
         if (instance != null) {
             MicRecorder.requestPermission(instance);
         }
+    }
+
+    public static void pickCsv() {
+        FilePicker.pickCsv();
+    }
+
+    public static void pickBackup() {
+        FilePicker.pickBackup();
+    }
+
+    public static void createBackup(String source) {
+        FilePicker.createBackup(source);
+    }
+
+    public static boolean biometricAvailable() {
+        return BiometricHelper.available();
+    }
+
+    public static void authenticateBiometric() {
+        BiometricHelper.authenticate();
     }
 
     public static void shareReport(String subject, String text) {
@@ -98,6 +126,16 @@ public class MainActivity extends NativeActivity {
             getWindow().getDecorView().postDelayed(
                     () -> onAudioReady(audio, getFilesDir().getAbsolutePath()), 2000);
         }
+        String testCsv = getIntent().getStringExtra("caturo_test_csv");
+        if (testCsv != null && !testCsv.isEmpty()) {
+            final String csv = testCsv;
+            getWindow().getDecorView().postDelayed(() -> onCsvSelected(csv), 5500);
+        }
+        String testBackup = getIntent().getStringExtra("caturo_test_backup");
+        if (testBackup != null && !testBackup.isEmpty()) {
+            final String backup = testBackup;
+            getWindow().getDecorView().postDelayed(() -> onBackupSelected(backup), 5500);
+        }
     }
 
     @Override
@@ -108,6 +146,11 @@ public class MainActivity extends NativeActivity {
         }
         if (requestCode == PhotoPicker.REQUEST_PICK_PHOTO && resultCode == RESULT_OK && data != null) {
             PhotoPicker.handleResult(this, data.getData());
+        }
+        if (resultCode == RESULT_OK && data != null && (requestCode == FilePicker.REQUEST_PICK_CSV
+                || requestCode == FilePicker.REQUEST_PICK_BACKUP
+                || requestCode == FilePicker.REQUEST_CREATE_BACKUP)) {
+            FilePicker.handleResult(this, requestCode, data.getData());
         }
     }
 
