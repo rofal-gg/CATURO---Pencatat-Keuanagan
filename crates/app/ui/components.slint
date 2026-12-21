@@ -141,6 +141,7 @@ export component Button inherits Rectangle {
 
     HorizontalLayout {
         cross-axis-alignment: center;
+        alignment: center;
         spacing: 8px * root.scale;
         if root.show-icon : Icon {
             name: root.icon-name;
@@ -150,6 +151,7 @@ export component Button inherits Rectangle {
                 root.tone == ButtonTone.secondary ? Theme.blue-ink : Theme.text;
         }
         Text {
+            horizontal-stretch: 0;
             text: root.text;
             font-size: 15px * root.scale;
             font-weight: 700;
