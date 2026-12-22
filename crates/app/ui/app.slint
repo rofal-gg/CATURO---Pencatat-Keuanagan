@@ -163,7 +163,11 @@ component ModeButton inherits Rectangle {
     in property <bool> fab: false;
     in property <float> scale: 1;
     in property <length> button-width;
+    in property <bool> holding: false;
     callback clicked();
+    callback press();
+    callback release();
+    callback cancel();
 
     width: root.button-width;
     horizontal-stretch: 0;
@@ -184,7 +188,7 @@ component ModeButton inherits Rectangle {
                 border-width: root.fab ? 4px * root.scale : 0;
                 border-color: Theme.bg;
                 border-radius: root.fab ? 22px * root.scale : 0;
-                background: root.fab ? Theme.primary : Colors.transparent;
+                background: root.fab ? (root.holding ? Theme.primary-fill : Theme.primary) : Colors.transparent;
                 Icon {
                     x: (parent.width - self.width) / 2;
                     y: (parent.height - self.height) / 2;
@@ -206,16 +210,30 @@ component ModeButton inherits Rectangle {
     }
     TouchArea {
         clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) { root.press(); }
+                else if (event.kind == PointerEventKind.up) { root.release(); }
+                else if (event.kind == PointerEventKind.cancel) { root.cancel(); }
+            }
+        }
     }
 }
 
-component VoiceSample inherits Rectangle {
-    in property <IconName> name;
-    in property <string> text;
-    in property <bool> divider: true;
+component VoiceHoldRow inherits Rectangle {
     in property <float> scale: 1;
+    in property <bool> holding: false;
+    in property <color> accent: Theme.primary-dark;
+    in property <color> accent-soft: Theme.primary-soft;
+    callback press();
+    callback release();
+    callback cancel();
 
     height: 64px * root.scale;
+    border-width: 1px;
+    border-color: root.holding ? root.accent : Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    background: root.holding ? root.accent-soft : Theme.card;
     HorizontalLayout {
         cross-axis-alignment: center;
         spacing: 12px * root.scale;
@@ -227,38 +245,47 @@ component VoiceSample inherits Rectangle {
             width: 40px * root.scale;
             height: 40px * root.scale;
             border-radius: 12px * root.scale;
-            background: Theme.blue-soft;
+            background: root.holding ? root.accent : root.accent-soft;
             VerticalLayout {
                 alignment: center;
                 HorizontalLayout {
                     cross-axis-alignment: center;
                     alignment: center;
                     Icon {
-                        name: root.name;
+                        name: IconName.mic;
                         size: 20px * root.scale;
-                        tint: Theme.blue-ink;
+                        tint: root.holding ? Theme.card : root.accent;
                     }
                 }
             }
         }
-        Text {
-            text: root.text;
-            font-size: 13px * root.scale;
-            font-weight: 600;
-            color: Theme.muted;
+        VerticalLayout {
             horizontal-stretch: 1;
-            min-width: 0px;
-            vertical-alignment: center;
-            wrap: no-wrap;
-            overflow: elide;
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.holding ? "Lepaskan untuk selesai" : "Isi dengan suara";
+                font-size: 15px * root.scale;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            Text {
+                text: root.holding ? "Mendengarkan..." : "Tahan mikrofon untuk bicara";
+                font-size: 13px * root.scale;
+                color: Theme.muted;
+                overflow: elide;
+            }
         }
     }
-    if root.divider : Rectangle {
-        x: 64px * root.scale;
-        y: parent.height - 1px;
-        width: parent.width - 64px * root.scale;
-        height: 1px;
-        background: Theme.line;
+    TouchArea {
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) { root.press(); }
+                else if (event.kind == PointerEventKind.up) { root.release(); }
+                else if (event.kind == PointerEventKind.cancel) { root.cancel(); }
+            }
+        }
     }
 }
 
@@ -1021,13 +1048,13 @@ export component MainWindow inherits Window {
     out property <color> tx-accent-soft: root.form-is-income ? Theme.income-green-soft : Theme.expense-red-soft;
     out property <color> tx-page-bg: root.form-is-income ? Theme.income-tint : Theme.expense-tint;
 
-    in-out property <int> form-mode: 0;
     in-out property <int> voice-stage: 0;
     in-out property <string> voice-status: "";
     in-out property <string> voice-detail: "";
     in-out property <string> voice-transcript: "";
     in-out property <bool> voice-listening: false;
     in-out property <bool> voice-busy: false;
+    in-out property <int> voice-hint-index: 0;
 
     in-out property <bool> category-sheet-open: false;
     in-out property <bool> wallet-sheet-open: false;
@@ -1176,8 +1203,9 @@ export component MainWindow inherits Window {
     callback open-form();
     callback open-voice();
     callback close-form();
-    callback voice-mode(int);
-    callback voice-toggle();
+    callback voice-press();
+    callback voice-release();
+    callback voice-cancel();
     callback voice-manual();
     callback voice-retry();
     callback voice-app-settings();
@@ -1367,7 +1395,9 @@ export component MainWindow inherits Window {
                 } else {
                     root.back-guard = true;
                     back-timer.running = true;
-                    if (root.csv-preview-open) {
+                    if (root.voice-stage != 0) {
+                        root.voice-manual();
+                    } else if (root.csv-preview-open) {
                         root.csv-preview-open = false;
                     } else if (root.clear-confirm-open) {
                         root.clear-confirm-open = false;
@@ -1433,6 +1463,22 @@ export component MainWindow inherits Window {
         triggered => {
             root.today-pressed = false;
             today-timer.running = false;
+        }
+    }
+
+    voice-hint-timer := Timer {
+        interval: 2s;
+        triggered => {
+            root.voice-hint-index = Math.mod(root.voice-hint-index + 1, 4);
+        }
+    }
+
+    changed voice-listening => {
+        if (root.voice-listening) {
+            root.voice-hint-index = 0;
+            voice-hint-timer.running = true;
+        } else {
+            voice-hint-timer.running = false;
         }
     }
 
@@ -2381,7 +2427,13 @@ export component MainWindow inherits Window {
                                 tint: Theme.card;
                             }
                             TouchArea {
-                                clicked => { root.open-voice(); }
+                                pointer-event(event) => {
+                                    if (event.button == PointerEventButton.left) {
+                                        if (event.kind == PointerEventKind.down) { root.voice-press(); }
+                                        else if (event.kind == PointerEventKind.up) { root.voice-release(); }
+                                        else if (event.kind == PointerEventKind.cancel) { root.voice-cancel(); }
+                                    }
+                                }
                             }
                         }
                     }
@@ -2510,7 +2562,7 @@ export component MainWindow inherits Window {
     }
 
     if root.form-open : Rectangle {
-        background: root.form-mode == 1 ? Theme.bg : root.tx-page-bg;
+        background: root.tx-page-bg;
         VerticalLayout {
             Rectangle {
                 height: 88px * root.scale + root.top-inset;
@@ -2563,7 +2615,7 @@ export component MainWindow inherits Window {
                 Rectangle {
                     y: parent.height - 3px * root.scale;
                     height: 3px * root.scale;
-                    background: root.form-mode == 1 ? Theme.primary-dark : root.tx-accent;
+                    background: root.tx-accent;
                 }
             }
 
@@ -2576,10 +2628,6 @@ export component MainWindow inherits Window {
                     padding-bottom: 16px * root.scale;
                     padding-left: Theme.page-padding * root.scale;
                     padding-right: Theme.page-padding * root.scale;
-
-                    if root.form-mode == 0 : VerticalLayout {
-                    alignment: start;
-                    spacing: 16px * root.scale;
 
                     Rectangle {
                         height: 48px * root.scale;
@@ -2768,246 +2816,78 @@ export component MainWindow inherits Window {
                         text: "Hapus Transaksi";
                         clicked => { root.delete-transaction(root.form-edit-id); }
                     }
-                    ChoiceRow {
-                        scale: root.scale;
-                        name: IconName.mic;
-                        title: "Isi dengan suara";
-                        detail: "Ketuk mikrofon untuk mulai bicara";
-                        tint: root.tx-accent;
-                        tint-background: root.tx-accent-soft;
-                        clicked => { root.open-voice(); }
-                    }
-                }
-
-                if root.form-mode == 1 : VerticalLayout {
-                    width: root.width - 32px * root.scale;
-                    alignment: start;
-                    spacing: 14px * root.scale;
-
-                    if root.voice-stage == 0 : Card {
-                        scale: root.scale;
-                        width: 100%;
-                        vertical-stretch: 0;
-                        VerticalLayout {
-                            padding: 20px * root.scale;
-                            spacing: 12px * root.scale;
-                            HorizontalLayout {
-                                cross-axis-alignment: center;
-                                spacing: 13px * root.scale;
-                                Rectangle {
-                                    horizontal-stretch: 0;
-                                    vertical-stretch: 0;
-                                    width: 46px * root.scale;
-                                    height: 46px * root.scale;
-                                    border-radius: 14px * root.scale;
-                                    background: Theme.primary-soft;
-                                    VerticalLayout {
-                                        alignment: center;
-                                        HorizontalLayout {
-                                            cross-axis-alignment: center;
-                                            alignment: center;
-                                            Icon {
-                                                name: IconName.sparkles;
-                                                size: 23px * root.scale;
-                                                tint: Theme.primary-dark;
-                                            }
-                                        }
-                                    }
-                                }
-                                VerticalLayout {
-                                    horizontal-stretch: 1;
-                                    alignment: center;
-                                    Text {
-                                        text: "ASISTEN SUARA";
-                                        font-size: 9px * root.scale;
-                                        font-weight: 700;
-                                        letter-spacing: 1.08px * root.scale;
-                                        color: Theme.primary-dark;
-                                    }
-                                    Text {
-                                        text: "Coba ucapkan...";
-                                        font-size: 20px * root.scale;
-                                        font-weight: 700;
-                                        color: Theme.text;
-                                        wrap: word-wrap;
-                                    }
-                                }
-                            }
-                            Rectangle {
-                                border-width: 1px;
-                                border-color: Theme.line;
-                                border-radius: Theme.control-radius * root.scale;
-                                clip: true;
-                                VerticalLayout {
-                                    VoiceSample {
-                                        scale: root.scale;
-                                        name: IconName.wallet;
-                                        text: "Jual nasi bungkus 15 ribu";
-                                    }
-                                    VoiceSample {
-                                        scale: root.scale;
-                                        name: IconName.card;
-                                        text: "Kulakan bahan setengah juta";
-                                    }
-                                    VoiceSample {
-                                        scale: root.scale;
-                                        name: IconName.sparkles;
-                                        text: "Token listrik 50 ribu";
-                                    }
-                                    VoiceSample {
-                                        scale: root.scale;
-                                        name: IconName.sliders;
-                                        text: "Gaji karyawan sejuta";
-                                        divider: false;
-                                    }
-                                }
-                            }
-                            Text {
-                                text: "Tips: Sebutkan barang + nominal uangnya.";
-                                font-size: 12px * root.scale;
-                                font-weight: 700;
-                                color: Theme.primary-dark;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
-
-                    if root.voice-stage == 1 || root.voice-stage == 2 : Card {
-                        scale: root.scale;
-                        width: 100%;
-                        vertical-stretch: 0;
-                        VerticalLayout {
-                            padding: 32px * root.scale;
-                            spacing: 4px * root.scale;
-                            alignment: center;
-                            cross-axis-alignment: center;
-                            Rectangle {
-                                horizontal-stretch: 0;
-                                vertical-stretch: 0;
-                                width: 88px * root.scale;
-                                height: 88px * root.scale;
-                                border-width: 12px * root.scale;
-                                border-color: Theme.primary-soft;
-                                border-radius: 44px * root.scale;
-                                background: Theme.primary;
-                                drop-shadow-offset-y: 12px * root.scale;
-                                drop-shadow-blur: 28px * root.scale;
-                                drop-shadow-color: #38a3a538;
-                                Icon {
-                                    x: (parent.width - self.width) / 2;
-                                    y: (parent.height - self.height) / 2;
-                                    name: IconName.mic;
-                                    size: 35px * root.scale;
-                                    tint: Theme.card;
-                                }
-                            }
-                            Text {
-                                text: root.voice-status;
-                                font-size: 24px * root.scale;
-                                font-weight: 700;
-                                color: Theme.text;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: root.voice-detail;
-                                font-size: 13px * root.scale;
-                                color: Theme.muted;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                                max-width: 300px * root.scale;
-                            }
-                            if root.voice-stage == 1 : HorizontalLayout {
-                                horizontal-stretch: 0;
-                                vertical-stretch: 0;
-                                height: 38px * root.scale;
-                                spacing: 5px * root.scale;
+                    Rectangle {
+                        height: (root.voice-stage == 1 ? 124px : 64px) * root.scale;
+                        clip: false;
+                        if root.voice-stage == 1 : Rectangle {
+                            x: 12px * root.scale;
+                            y: 0;
+                            width: parent.width - 24px * root.scale;
+                            height: 56px * root.scale;
+                            border-radius: 12px * root.scale;
+                            background: Theme.primary-dark;
+                            drop-shadow-offset-y: 4px * root.scale;
+                            drop-shadow-blur: 12px * root.scale;
+                            drop-shadow-color: #1f293733;
+                            VerticalLayout {
                                 alignment: center;
-                                cross-axis-alignment: center;
-                                Rectangle { width: 5px * root.scale; height: 14px * root.scale; border-radius: 3px; background: Theme.primary; }
-                                Rectangle { width: 5px * root.scale; height: 25px * root.scale; border-radius: 3px; background: Theme.primary; }
-                                Rectangle { width: 5px * root.scale; height: 36px * root.scale; border-radius: 3px; background: Theme.primary; }
-                                Rectangle { width: 5px * root.scale; height: 25px * root.scale; border-radius: 3px; background: Theme.primary; }
-                                Rectangle { width: 5px * root.scale; height: 14px * root.scale; border-radius: 3px; background: Theme.primary; }
+                                padding-left: 12px * root.scale;
+                                padding-right: 12px * root.scale;
+                                spacing: 2px * root.scale;
+                                Text {
+                                    text: "Coba ucapkan...";
+                                    font-size: 9px * root.scale;
+                                    font-weight: 700;
+                                    letter-spacing: 0.86px * root.scale;
+                                    color: Theme.primary-soft;
+                                }
+                                Text {
+                                    text: "Jual nasi bungkus 15 ribu";
+                                    font-size: 13px * root.scale;
+                                    font-weight: 600;
+                                    color: Theme.card;
+                                    visible: root.voice-hint-index == 0;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "Kulakan bahan setengah juta";
+                                    font-size: 13px * root.scale;
+                                    font-weight: 600;
+                                    color: Theme.card;
+                                    visible: root.voice-hint-index == 1;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "Token listrik 50 ribu";
+                                    font-size: 13px * root.scale;
+                                    font-weight: 600;
+                                    color: Theme.card;
+                                    visible: root.voice-hint-index == 2;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: "Gaji karyawan sejuta";
+                                    font-size: 13px * root.scale;
+                                    font-weight: 600;
+                                    color: Theme.card;
+                                    visible: root.voice-hint-index == 3;
+                                    overflow: elide;
+                                }
                             }
-                            if root.voice-stage == 1 : Button {
-                                scale: root.scale;
-                                width: 260px * root.scale;
-                                horizontal-stretch: 0;
-                                text: "Berhenti mendengarkan";
-                                clicked => { root.voice-toggle(); }
-                            }
+                        }
+                        VoiceHoldRow {
+                            y: root.voice-stage == 1 ? 60px * root.scale : 0;
+                            width: root.width - 32px * root.scale;
+                            scale: root.scale;
+                            holding: root.voice-listening;
+                            accent: root.tx-accent;
+                            accent-soft: root.tx-accent-soft;
+                            press => { root.voice-press(); }
+                            release => { root.voice-release(); }
+                            cancel => { root.voice-cancel(); }
                         }
                     }
 
-                    if root.voice-stage == 3 || root.voice-stage == 4 : Card {
-                        scale: root.scale;
-                        width: 100%;
-                        vertical-stretch: 0;
-                        VerticalLayout {
-                            padding: 24px * root.scale;
-                            spacing: 12px * root.scale;
-                            alignment: center;
-                            cross-axis-alignment: center;
-                            Rectangle {
-                                horizontal-stretch: 0;
-                                vertical-stretch: 0;
-                                width: 56px * root.scale;
-                                height: 56px * root.scale;
-                                border-radius: 16px * root.scale;
-                                background: Theme.orange-soft;
-                                VerticalLayout {
-                                    alignment: center;
-                                    HorizontalLayout {
-                                        cross-axis-alignment: center;
-                                        alignment: center;
-                                        Icon {
-                                            name: root.voice-stage == 3 ? IconName.settings : IconName.close;
-                                            size: 26px * root.scale;
-                                            tint: Theme.orange-ink;
-                                        }
-                                    }
-                                }
-                            }
-                            Text {
-                                text: root.voice-status;
-                                font-size: 20px * root.scale;
-                                font-weight: 700;
-                                color: Theme.text;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: root.voice-detail;
-                                font-size: 13px * root.scale;
-                                color: Theme.muted;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                                max-width: 300px * root.scale;
-                            }
-                            if root.voice-stage == 3 : Button {
-                                scale: root.scale;
-                                text: "Buka Pengaturan";
-                                width: 100%;
-                                clicked => { root.voice-app-settings(); }
-                            }
-                            Button {
-                                scale: root.scale;
-                                tone: ButtonTone.secondary;
-                                text: "Coba lagi";
-                                width: 100%;
-                                clicked => { root.voice-retry(); }
-                            }
-                            Button {
-                                scale: root.scale;
-                                tone: ButtonTone.ghost;
-                                text: "Isi manual";
-                                width: 100%;
-                                clicked => { root.voice-manual(); }
-                            }
-                        }
-                    }
-                }
 
                 }
             }
@@ -3032,8 +2912,8 @@ export component MainWindow inherits Window {
                             button-width: root.mode-button-width;
                             label: "Manual";
                             name: IconName.file;
-                            active: root.form-mode == 0;
-                            clicked => { root.voice-mode(0); }
+                            active: true;
+                            clicked => { root.voice-manual(); }
                         }
                         ModeButton {
                             scale: root.scale;
@@ -3041,8 +2921,12 @@ export component MainWindow inherits Window {
                             label: "Bicara";
                             name: IconName.mic;
                             fab: true;
-                            active: root.form-mode == 1;
-                            clicked => { root.voice-mode(1); }
+                            active: false;
+                            holding: root.voice-listening;
+                            clicked => { }
+                            press => { root.voice-press(); }
+                            release => { root.voice-release(); }
+                            cancel => { root.voice-cancel(); }
                         }
                         ModeButton {
                             scale: root.scale;
@@ -3056,6 +2940,78 @@ export component MainWindow inherits Window {
                 }
             }
         }
+            if root.voice-stage != 0 : Card {
+            scale: root.scale;
+            x: Theme.page-padding * root.scale;
+            y: 16px * root.scale;
+            z: 10;
+            width: root.width - 32px * root.scale;
+            height: (root.voice-stage == 3 ? 340px : root.voice-stage == 4 ? 290px : 150px) * root.scale;
+                VerticalLayout {
+                    padding: 16px * root.scale;
+                    spacing: 10px * root.scale;
+                    cross-axis-alignment: center;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
+                        width: 44px * root.scale;
+                        height: 44px * root.scale;
+                        border-radius: 12px * root.scale;
+                        background: root.voice-stage == 1 || root.voice-stage == 2 ? root.tx-accent-soft : Theme.orange-soft;
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                cross-axis-alignment: center;
+                                alignment: center;
+                                Icon {
+                                    name: root.voice-stage == 1 || root.voice-stage == 2 ? IconName.mic :
+                                        root.voice-stage == 3 ? IconName.settings : IconName.close;
+                                    size: 22px * root.scale;
+                                    tint: root.voice-stage == 1 || root.voice-stage == 2 ? root.tx-accent : Theme.orange-ink;
+                                }
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.voice-status;
+                        font-size: 18px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                    Text {
+                        text: root.voice-detail;
+                        font-size: 13px * root.scale;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                        max-width: 300px * root.scale;
+                    }
+                    if root.voice-stage == 3 : Button {
+                        scale: root.scale;
+                        width: 100%;
+                        text: "Buka Pengaturan";
+                        clicked => { root.voice-app-settings(); }
+                    }
+                    if root.voice-stage == 3 || root.voice-stage == 4 : Button {
+                        scale: root.scale;
+                        width: 100%;
+                        tone: ButtonTone.secondary;
+                        text: "Coba lagi";
+                        clicked => { root.voice-retry(); }
+                    }
+                    if root.voice-stage == 3 || root.voice-stage == 4 : Button {
+                        scale: root.scale;
+                        width: 100%;
+                        tone: ButtonTone.ghost;
+                        text: "Isi manual";
+                        clicked => { root.voice-manual(); }
+                    }
+                }
+                    }
+
+
     }
 
     if root.category-sheet-open : Rectangle {

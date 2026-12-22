@@ -65,6 +65,9 @@ mod data {
         pending_csv: Arc<Mutex<Option<String>>>,
         biometric_available: Arc<AtomicBool>,
         voice_running: Arc<AtomicBool>,
+        voice_pressed: Arc<AtomicBool>,
+        voice_discard: Arc<AtomicBool>,
+        voice_press_at: Arc<Mutex<Option<std::time::Instant>>>,
     }
 
     impl Controller {
@@ -75,6 +78,9 @@ mod data {
                 pending_csv: Arc::new(Mutex::new(None)),
                 biometric_available: Arc::new(AtomicBool::new(false)),
                 voice_running: Arc::new(AtomicBool::new(false)),
+                voice_pressed: Arc::new(AtomicBool::new(false)),
+                voice_discard: Arc::new(AtomicBool::new(false)),
+                voice_press_at: Arc::new(Mutex::new(None)),
             }
         }
 
@@ -743,7 +749,6 @@ mod data {
         }
 
         pub fn open_form(&self, window: &MainWindow) {
-            window.set_form_mode(0);
             window.set_voice_listening(false);
             window.set_voice_busy(false);
             window.set_form_editing(false);
@@ -760,7 +765,6 @@ mod data {
 
         pub fn open_voice(&self, window: &MainWindow) {
             self.open_form(window);
-            window.set_form_mode(1);
             window.set_voice_stage(0);
             window.set_voice_status("".into());
             window.set_voice_detail("".into());
@@ -769,17 +773,54 @@ mod data {
             window.set_voice_busy(false);
         }
 
-        pub fn voice_mode(&self, window: &MainWindow, mode: i32) {
-            match mode {
-                1 => self.open_voice(window),
-                0 => {
-                    window.set_voice_listening(false);
-                    window.set_voice_busy(false);
-                    window.set_voice_stage(0);
-                    window.set_form_mode(0);
-                }
-                _ => {}
+        pub fn should_discard_hold(ms: u128) -> bool {
+            ms < 400
+        }
+
+        pub fn voice_begin_press(&self) -> bool {
+            if self.voice_running.load(Ordering::SeqCst)
+                || self.voice_pressed.swap(true, Ordering::SeqCst)
+            {
+                return false;
             }
+            self.voice_discard.store(false, Ordering::SeqCst);
+            *self.voice_press_at.lock().expect("press time lock") = Some(std::time::Instant::now());
+            true
+        }
+
+        pub fn voice_is_pressed(&self) -> bool {
+            self.voice_pressed.load(Ordering::SeqCst)
+        }
+
+        pub fn voice_hold_ms(&self) -> u128 {
+            let started = self.voice_press_at.lock().expect("press time lock").take();
+            started.map(|time| time.elapsed().as_millis()).unwrap_or(0)
+        }
+
+        pub fn voice_cancel_press(&self) {
+            self.voice_end_press(true);
+        }
+
+        pub fn voice_end_press(&self, discard: bool) {
+            self.voice_pressed.store(false, Ordering::SeqCst);
+            self.voice_discard.store(discard, Ordering::SeqCst);
+            *self.voice_press_at.lock().expect("press time lock") = None;
+        }
+
+        pub fn voice_take_discard(&self) -> bool {
+            self.voice_discard.swap(false, Ordering::SeqCst)
+        }
+
+        pub fn voice_reset(&self, window: &MainWindow) {
+            self.voice_pressed.store(false, Ordering::SeqCst);
+            self.voice_discard.store(true, Ordering::SeqCst);
+            *self.voice_press_at.lock().expect("press time lock") = None;
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
+            window.set_voice_stage(0);
+            window.set_voice_status("".into());
+            window.set_voice_detail("".into());
+            window.set_voice_hint_index(0);
         }
 
         pub fn begin_listening(&self, window: &MainWindow) {
@@ -790,7 +831,7 @@ mod data {
             window.set_voice_busy(false);
             window.set_voice_stage(1);
             window.set_voice_status("Mendengarkan...".into());
-            window.set_voice_detail("Ucapkan barang atau kegiatan, lalu nominal uangnya.".into());
+            window.set_voice_detail("Lepaskan tombol mikrofon untuk selesai.".into());
         }
 
         pub fn voice_permission(&self, window: &MainWindow, granted: bool) {
@@ -865,7 +906,6 @@ mod data {
             window.set_voice_busy(false);
             window.set_voice_listening(false);
             window.set_voice_stage(0);
-            window.set_form_mode(0);
             window.set_form_open(true);
             if text.trim().is_empty() {
                 notice(window, "Ucapan kosong. Isi transaksi secara manual.");
@@ -3271,6 +3311,14 @@ mod data {
             let (_, amount, _, _) = Controller::voice_draft_fields("beli kopi");
             assert_eq!(amount, "0");
         }
+
+        #[test]
+        fn short_hold_is_discarded() {
+            assert!(Controller::should_discard_hold(0));
+            assert!(Controller::should_discard_hold(399));
+            assert!(!Controller::should_discard_hold(400));
+            assert!(!Controller::should_discard_hold(1_200));
+        }
     }
 }
 
@@ -3294,25 +3342,58 @@ mod android_ui {
         }
     }
 
-    fn toggle_voice_recording(
+    fn voice_press_start(
         window: &MainWindow,
         controller: &Controller,
         app: &slint::android::AndroidApp,
     ) {
-        if window.get_voice_listening() {
-            java_static_void(app, "stopRecord");
+        if window.get_voice_busy() || window.get_voice_listening() {
             return;
         }
-        if window.get_voice_busy() {
-            return;
+        if !window.get_form_open() {
+            controller.open_form(window);
         }
-        if java_static_bool(app, "micPermissionGranted").unwrap_or(false) {
-            controller.begin_listening(window);
-            java_static_void(app, "startRecord");
+        let granted = java_static_bool(app, "micPermissionGranted").unwrap_or(false);
+        if granted {
+            if controller.voice_begin_press() {
+                controller.begin_listening(window);
+                java_static_void(app, "startRecord");
+            }
         } else {
             java_static_void(app, "requestMic");
             show_notice(window, "Meminta izin mikrofon…");
         }
+    }
+
+    fn voice_press_end(
+        window: &MainWindow,
+        controller: &Controller,
+        app: &slint::android::AndroidApp,
+    ) {
+        if !controller.voice_is_pressed() {
+            return;
+        }
+        let held = controller.voice_hold_ms();
+        let discard = Controller::should_discard_hold(held);
+        controller.voice_end_press(discard);
+        java_static_void(app, "stopRecord");
+        if discard {
+            controller.voice_reset(window);
+            show_notice(window, "Tahan sedikit lebih lama");
+        }
+    }
+
+    fn voice_press_abort(
+        window: &MainWindow,
+        controller: &Controller,
+        app: &slint::android::AndroidApp,
+    ) {
+        if !controller.voice_is_pressed() {
+            return;
+        }
+        controller.voice_cancel_press();
+        java_static_void(app, "stopRecord");
+        controller.voice_reset(window);
     }
 
     fn dispatch(action: impl FnOnce(&MainWindow, &Controller) + Send + 'static) {
@@ -3385,7 +3466,7 @@ mod android_ui {
         let result = (|| {
             let class = env.get_object_class(&activity)?;
             let value = env.call_static_method(class, method, "()Z", &[])?;
-            value.b().map(|result| result != 0)
+            value.z()
         })();
         std::mem::forget(activity);
         result.ok()
@@ -3495,7 +3576,7 @@ mod android_ui {
             .map(|text| text.to_string_lossy().into_owned())
             .unwrap_or_default();
         dispatch(move |window, controller| {
-            if !window.get_form_open() || wav_path.is_empty() {
+            if controller.voice_take_discard() || !window.get_form_open() || wav_path.is_empty() {
                 return;
             }
             controller.transcribe_voice(window, wav_path, directory, show_notice);
@@ -3510,9 +3591,8 @@ mod android_ui {
     ) {
         dispatch(move |window, controller| {
             controller.voice_permission(window, granted);
-            if granted && window.get_form_open() && window.get_form_mode() == 1 {
-                controller.begin_listening(window);
-                app_void("startRecord");
+            if granted {
+                show_notice(window, "Izin diberikan. Tahan mikrofon untuk bicara.");
             }
         });
     }
@@ -3529,6 +3609,7 @@ mod android_ui {
             .unwrap_or_default();
         dispatch(move |window, controller| {
             if let Some(reason) = value.strip_prefix("ERROR: ") {
+                controller.voice_end_press(true);
                 controller.voice_failure(window, "Gagal merekam", reason);
             }
         });
@@ -3715,31 +3796,33 @@ mod android_ui {
                 }
             }
         });
-        window.on_voice_mode({
-            let window_weak = window.as_weak();
-            let controller = controller.clone();
-            let app = app.clone();
-            move |mode| {
-                if let Some(window) = window_weak.upgrade() {
-                    if mode == 2 {
-                        show_notice(&window, "Scan nota — Segera hadir");
-                        return;
-                    }
-                    if mode == 1 && window.get_form_mode() == 1 {
-                        toggle_voice_recording(&window, &controller, &app);
-                        return;
-                    }
-                    controller.voice_mode(&window, mode);
-                }
-            }
-        });
-        window.on_voice_toggle({
+        window.on_voice_press({
             let window_weak = window.as_weak();
             let controller = controller.clone();
             let app = app.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
-                    toggle_voice_recording(&window, &controller, &app);
+                    voice_press_start(&window, &controller, &app);
+                }
+            }
+        });
+        window.on_voice_release({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    voice_press_end(&window, &controller, &app);
+                }
+            }
+        });
+        window.on_voice_cancel({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    voice_press_abort(&window, &controller, &app);
                 }
             }
         });
@@ -3748,24 +3831,13 @@ mod android_ui {
             let controller = controller.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
-                    controller.voice_mode(&window, 0);
+                    controller.voice_reset(&window);
                 }
             }
         });
         window.on_voice_retry({
-            let window_weak = window.as_weak();
-            let controller = controller.clone();
             let app = app.clone();
-            move || {
-                if let Some(window) = window_weak.upgrade() {
-                    if java_static_bool(&app, "micPermissionGranted").unwrap_or(false) {
-                        controller.begin_listening(&window);
-                        java_static_void(&app, "startRecord");
-                    } else {
-                        java_static_void(&app, "requestMic");
-                    }
-                }
-            }
+            move || java_static_void(&app, "requestMic")
         });
         window.on_voice_app_settings({
             let app = app.clone();
@@ -3773,10 +3845,12 @@ mod android_ui {
         });
         window.on_close_form({
             let window_weak = window.as_weak();
+            let controller = controller.clone();
             let app = app.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     if window.get_voice_listening() {
+                        controller.voice_cancel_press();
                         java_static_void(&app, "stopRecord");
                     }
                     window.set_form_open(false);
