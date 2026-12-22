@@ -8,6 +8,7 @@ pub mod migrations;
 pub mod models;
 pub mod money;
 pub mod pin;
+pub mod receipt;
 pub mod recurring;
 pub mod report;
 pub mod repository;

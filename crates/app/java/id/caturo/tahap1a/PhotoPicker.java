@@ -8,8 +8,10 @@ import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
+import android.provider.MediaStore;
 import android.util.Log;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -17,7 +19,9 @@ import java.io.OutputStream;
 
 public final class PhotoPicker {
     public static final int REQUEST_PICK_PHOTO = 1002;
+    public static final int REQUEST_CAPTURE_PHOTO = 1003;
     private static final int MAX_SIDE = 1600;
+    static String capturePath;
 
     private PhotoPicker() {
     }
@@ -40,6 +44,30 @@ public final class PhotoPicker {
         }
     }
 
+    public static void takePhoto() {
+        Activity activity = MainActivity.instance;
+        if (activity == null) {
+            return;
+        }
+        try {
+            File target = new File(photoDir(activity),
+                    "kamera-" + System.currentTimeMillis() + ".jpg");
+            if (!target.createNewFile()) {
+                throw new Exception("Gagal menyiapkan foto kamera");
+            }
+            capturePath = target.getAbsolutePath();
+            Uri uri = Uri.parse("content://" + CaptureProvider.AUTHORITY + "/" + target.getName());
+            Intent intent = new Intent(MediaStore.ACTION_IMAGE_CAPTURE);
+            intent.putExtra(MediaStore.EXTRA_OUTPUT, uri);
+            intent.addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                    | Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            activity.startActivityForResult(intent, REQUEST_CAPTURE_PHOTO);
+        } catch (Exception error) {
+            capturePath = null;
+            deliverError((MainActivity) activity, error);
+        }
+    }
+
     public static void handleResult(Activity activity, Uri uri) {
         if (uri == null) {
             return;
@@ -50,11 +78,6 @@ public final class PhotoPicker {
             if (type == null || !type.startsWith("image/")) {
                 throw new Exception("File bukan gambar");
             }
-            File dir = new File(activity.getFilesDir(), "photos");
-            if (!dir.exists() && !dir.mkdirs()) {
-                throw new Exception("Gagal membuat folder photos");
-            }
-            File target = new File(dir, "struk-" + System.currentTimeMillis() + ".jpg");
             Bitmap bitmap = loadBounded(resolver, uri);
             if (bitmap == null) {
                 throw new Exception("Gambar gagal dibaca");
@@ -64,26 +87,68 @@ public final class PhotoPicker {
                     bitmap = rotateByExif(exifStream, bitmap);
                 }
             }
-            int side = Math.max(bitmap.getWidth(), bitmap.getHeight());
-            if (side > MAX_SIDE) {
-                float scale = (float) MAX_SIDE / side;
-                bitmap = Bitmap.createScaledBitmap(bitmap,
-                        Math.max(1, Math.round(bitmap.getWidth() * scale)),
-                        Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
-            }
-            try (OutputStream out = new FileOutputStream(target)) {
-                if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
-                    throw new Exception("Gagal menyimpan gambar");
-                }
-            }
-            bitmap.recycle();
-            ((MainActivity) activity).onImageSelected(
-                    target.getAbsolutePath(), activity.getFilesDir().getAbsolutePath());
+            deliver((MainActivity) activity, bitmap);
         } catch (Exception error) {
-            String message = error.getMessage();
-            ((MainActivity) activity).onImageSelected(
-                    "ERROR: " + (message == null ? "gangguan tidak diketahui" : message), "");
+            deliverError((MainActivity) activity, error);
         }
+    }
+
+    public static void handleCapture(Activity activity, int resultCode) {
+        String path = capturePath;
+        capturePath = null;
+        if (resultCode != Activity.RESULT_OK || path == null) {
+            return;
+        }
+        try {
+            File captured = new File(path);
+            if (!captured.isFile()) {
+                throw new Exception("Foto kamera tidak ditemukan");
+            }
+            Bitmap bitmap = loadBoundedFile(captured);
+            if (bitmap == null) {
+                throw new Exception("Gambar gagal dibaca");
+            }
+            try (InputStream exifStream = new FileInputStream(captured)) {
+                bitmap = rotateByExif(exifStream, bitmap);
+            }
+            deliver((MainActivity) activity, bitmap);
+        } catch (Exception error) {
+            deliverError((MainActivity) activity, error);
+        }
+    }
+
+    private static File photoDir(Activity activity) throws Exception {
+        File dir = new File(activity.getFilesDir(), "photos");
+        if (!dir.exists() && !dir.mkdirs()) {
+            throw new Exception("Gagal membuat folder photos");
+        }
+        return dir;
+    }
+
+    private static void deliver(MainActivity activity, Bitmap bitmap) throws Exception {
+        int side = Math.max(bitmap.getWidth(), bitmap.getHeight());
+        if (side > MAX_SIDE) {
+            float scale = (float) MAX_SIDE / side;
+            bitmap = Bitmap.createScaledBitmap(bitmap,
+                    Math.max(1, Math.round(bitmap.getWidth() * scale)),
+                    Math.max(1, Math.round(bitmap.getHeight() * scale)), true);
+        }
+        File target = new File(photoDir(activity),
+                "struk-" + System.currentTimeMillis() + ".jpg");
+        try (OutputStream out = new FileOutputStream(target)) {
+            if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                throw new Exception("Gagal menyimpan gambar");
+            }
+        }
+        bitmap.recycle();
+        activity.onImageSelected(
+                target.getAbsolutePath(), activity.getFilesDir().getAbsolutePath());
+    }
+
+    private static void deliverError(MainActivity activity, Exception error) {
+        String message = error.getMessage();
+        activity.onImageSelected(
+                "ERROR: " + (message == null ? "gangguan tidak diketahui" : message), "");
     }
 
     private static Bitmap loadBounded(ContentResolver resolver, Uri uri) throws IOException {
@@ -105,6 +170,18 @@ public final class PhotoPicker {
             }
             return BitmapFactory.decodeStream(stream, null, options);
         }
+    }
+
+    private static Bitmap loadBoundedFile(File file) throws IOException {
+        String path = file.getAbsolutePath();
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(path, bounds);
+        int side = Math.max(bounds.outWidth, bounds.outHeight);
+        int sample = side > MAX_SIDE ? Math.max(1, side / MAX_SIDE) : 1;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = sample;
+        return BitmapFactory.decodeFile(path, options);
     }
 
     private static Bitmap rotateByExif(InputStream stream, Bitmap bitmap) throws IOException {

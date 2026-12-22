@@ -7,7 +7,7 @@ edition = "2024"
 crate-type = ["cdylib"]
 
 [features]
-default = ["stt"]
+default = ["ocr", "stt"]
 llm = ["ai/llm"]
 ocr = ["ai/ocr"]
 stt = ["ai/stt"]

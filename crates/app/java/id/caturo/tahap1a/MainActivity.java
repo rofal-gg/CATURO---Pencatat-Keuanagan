@@ -10,7 +10,6 @@ import java.util.Locale;
 
 public class MainActivity extends NativeActivity {
     static MainActivity instance;
-    static String testImage;
 
     static {
         System.loadLibrary("app");
@@ -23,8 +22,6 @@ public class MainActivity extends NativeActivity {
     public static String filesDir() {
         return instance != null ? instance.getFilesDir().getAbsolutePath() : "";
     }
-
-    public native void onModelSelected(String path);
 
     public native void onImageSelected(String path, String filesDir);
 
@@ -46,16 +43,12 @@ public class MainActivity extends NativeActivity {
 
     public native void onBiometricResult(boolean success, String message);
 
-    public static void pick() {
-        ModelPicker.pick();
+    public static void pickPhoto() {
+        PhotoPicker.pickPhoto();
     }
 
-    public static void pickPhoto() {
-        if (instance != null && testImage != null && !testImage.isEmpty()) {
-            instance.onImageSelected(testImage, instance.getFilesDir().getAbsolutePath());
-            return;
-        }
-        PhotoPicker.pickPhoto();
+    public static void takePhoto() {
+        PhotoPicker.takePhoto();
     }
 
     public static void requestMic() {
@@ -137,7 +130,6 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
-        testImage = getIntent().getStringExtra("caturo_test_image");
         String testAudio = getIntent().getStringExtra("caturo_test_audio");
         if (testAudio != null && !testAudio.isEmpty()) {
             final String audio = testAudio;
@@ -170,11 +162,11 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == ModelPicker.REQUEST_PICK && resultCode == RESULT_OK && data != null) {
-            ModelPicker.handleResult(this, data.getData());
-        }
         if (requestCode == PhotoPicker.REQUEST_PICK_PHOTO && resultCode == RESULT_OK && data != null) {
             PhotoPicker.handleResult(this, data.getData());
+        }
+        if (requestCode == PhotoPicker.REQUEST_CAPTURE_PHOTO) {
+            PhotoPicker.handleCapture(this, resultCode);
         }
         if (resultCode == RESULT_OK && data != null && (requestCode == FilePicker.REQUEST_PICK_CSV
                 || requestCode == FilePicker.REQUEST_PICK_BACKUP

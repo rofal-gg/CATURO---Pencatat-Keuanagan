@@ -7,7 +7,15 @@ mod data {
     use std::fs;
     use std::path::Path;
 
-    use ai::SpeechToText;
+    use ai::{ReceiptOcr, SpeechToText};
+    #[cfg(feature = "ocr")]
+    fn receipt_engine() -> ai::PpOcrReceiptOcr {
+        ai::PpOcrReceiptOcr
+    }
+    #[cfg(not(feature = "ocr"))]
+    fn receipt_engine() -> ai::MockReceiptOcr {
+        ai::MockReceiptOcr
+    }
     #[cfg(feature = "stt")]
     fn voice_engine() -> ai::WhisperSpeechToText {
         ai::WhisperSpeechToText
@@ -26,6 +34,7 @@ mod data {
     };
     use caturo_core::csv::{CsvPreview, import_csv, preview_csv};
     use caturo_core::money::{format_rupiah, format_rupiah_compact, parse_amount};
+    use caturo_core::receipt::parse_receipt;
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
     };
@@ -68,6 +77,9 @@ mod data {
         voice_pressed: Arc<AtomicBool>,
         voice_discard: Arc<AtomicBool>,
         voice_press_at: Arc<Mutex<Option<std::time::Instant>>>,
+        scan_running: Arc<AtomicBool>,
+        scan_discard: Arc<AtomicBool>,
+        draft_source: Arc<Mutex<Source>>,
     }
 
     impl Controller {
@@ -81,6 +93,9 @@ mod data {
                 voice_pressed: Arc::new(AtomicBool::new(false)),
                 voice_discard: Arc::new(AtomicBool::new(false)),
                 voice_press_at: Arc::new(Mutex::new(None)),
+                scan_running: Arc::new(AtomicBool::new(false)),
+                scan_discard: Arc::new(AtomicBool::new(false)),
+                draft_source: Arc::new(Mutex::new(Source::Manual)),
             }
         }
 
@@ -749,6 +764,10 @@ mod data {
         }
 
         pub fn open_form(&self, window: &MainWindow) {
+            *self.draft_source.lock().expect("draft source lock") = Source::Manual;
+            window.set_scan_active(false);
+            window.set_scan_status("".into());
+            window.set_scan_failed(false);
             window.set_voice_listening(false);
             window.set_voice_busy(false);
             window.set_form_editing(false);
@@ -956,6 +975,143 @@ mod data {
             });
         }
 
+        pub fn open_scan(&self, window: &MainWindow) {
+            window.set_voice_listening(false);
+            window.set_voice_busy(false);
+            window.set_voice_stage(0);
+            window.set_scan_status("".into());
+            window.set_scan_failed(false);
+            window.set_scan_active(true);
+        }
+
+        pub fn scan_manual(&self, window: &MainWindow) {
+            self.scan_discard.store(true, Ordering::SeqCst);
+            window.set_scan_active(false);
+            window.set_scan_status("".into());
+            window.set_scan_failed(false);
+        }
+
+        pub fn scan_failure(&self, window: &MainWindow, detail: &str) {
+            let message: String = detail.chars().take(160).collect();
+            window.set_scan_status(format!("Gagal membaca nota: {message}").into());
+            window.set_scan_failed(true);
+        }
+
+        pub fn receipt_draft_fields(
+            text: &str,
+        ) -> (bool, String, String, String, Option<NaiveDate>) {
+            let draft = parse_receipt(text);
+            let raw = draft
+                .amount
+                .map(|value| value.to_string())
+                .unwrap_or_else(|| "0".to_string());
+            (
+                false,
+                format_amount_input(&raw),
+                draft.category,
+                draft.note,
+                draft.occurred_on,
+            )
+        }
+
+        pub fn apply_receipt_draft(
+            &self,
+            window: &MainWindow,
+            text: &str,
+            notice: fn(&MainWindow, &str),
+        ) {
+            let (income, amount, category, note, date) = Self::receipt_draft_fields(text);
+            window.set_form_is_income(income);
+            self.load_categories(window, income);
+            let mut category_id = -1;
+            for choice in window.get_categories().iter() {
+                if choice.name == SharedString::from(category.as_str()) {
+                    category_id = choice.id;
+                    break;
+                }
+            }
+            window.set_form_category_id(category_id);
+            window.set_form_category_label(
+                if category_id >= 0 {
+                    category.as_str()
+                } else {
+                    "Pilih kategori"
+                }
+                .into(),
+            );
+            set_amount(window, &amount);
+            window.set_form_note(note.into());
+            if let Some(date) = date {
+                window.set_form_day(format!("{:02}", date.day()).into());
+                window.set_form_month(format!("{:02}", date.month()).into());
+                window.set_form_year(date.year().to_string().into());
+                window.set_today_pressed(false);
+            } else {
+                Self::set_today(window);
+                window.set_today_pressed(true);
+            }
+            *self.draft_source.lock().expect("draft source lock") = Source::Ocr;
+            window.set_scan_active(false);
+            window.set_scan_status("".into());
+            window.set_scan_failed(false);
+            window.set_form_open(true);
+            if amount == "0" {
+                notice(
+                    window,
+                    "Nota dipindai. Nominal belum terbaca — lengkapi manual.",
+                );
+            } else {
+                notice(
+                    window,
+                    &format!("Nota terbaca: {amount}. Periksa draf sebelum menyimpan."),
+                );
+            }
+        }
+
+        pub fn scan_receipt(
+            &self,
+            window: &MainWindow,
+            image_path: String,
+            files_dir: String,
+            notice: fn(&MainWindow, &str),
+        ) {
+            if let Some(reason) = image_path.strip_prefix("ERROR: ") {
+                self.scan_failure(window, reason);
+                return;
+            }
+            if self.scan_running.swap(true, Ordering::SeqCst) {
+                return;
+            }
+            self.scan_discard.store(false, Ordering::SeqCst);
+            window.set_scan_status("Memindai nota...".into());
+            window.set_scan_failed(false);
+            let model_dir = format!("{files_dir}/ocr");
+            let controller = self.clone();
+            let weak = window.as_weak();
+            std::thread::spawn(move || {
+                let engine = receipt_engine();
+                let result = engine.read_receipt(&image_path, &model_dir, &|_| {});
+                let _ = slint::invoke_from_event_loop(move || {
+                    controller.scan_running.store(false, Ordering::SeqCst);
+                    if let Some(window) = weak.upgrade() {
+                        if controller.scan_discard.swap(false, Ordering::SeqCst) {
+                            return;
+                        }
+                        match result {
+                            Ok(result) => {
+                                let text = result.lines.join("\n");
+                                controller.apply_receipt_draft(&window, &text, notice);
+                            }
+                            Err(error) => {
+                                controller.scan_failure(&window, &error);
+                                notice(&window, "Gagal membaca nota");
+                            }
+                        }
+                    }
+                });
+            });
+        }
+
         pub fn edit(&self, window: &MainWindow, id: i32) {
             let Ok(repo) = self.repo.lock() else {
                 return;
@@ -963,6 +1119,7 @@ mod data {
             let Ok(Some(tx)) = repo.get_transaction(id as i64) else {
                 return;
             };
+            *self.draft_source.lock().expect("draft source lock") = tx.source;
             let income = tx.kind == Kind::Income;
             let category_name = tx
                 .category_id
@@ -1068,7 +1225,11 @@ mod data {
                 to_wallet_id: None,
                 note,
                 occurred_on,
-                source: Source::Manual,
+                source: self
+                    .draft_source
+                    .lock()
+                    .map(|guard| *guard)
+                    .unwrap_or(Source::Manual),
                 recurring_id: None,
             };
             let result = {
@@ -3313,6 +3474,22 @@ mod data {
         }
 
         #[test]
+        fn receipt_draft_prefills_manual_form() {
+            let (income, amount, category, note, date) = Controller::receipt_draft_fields(
+                "INDOMARET\n20/12/2026\nTOTAL 45.000\nTUNAI 50.000\nKEMBALI 5.000",
+            );
+            assert!(!income);
+            assert_eq!(amount, "45.000");
+            assert_eq!(category, "Belanja & Hiburan");
+            assert_eq!(note, "INDOMARET");
+            assert_eq!(date, NaiveDate::from_ymd_opt(2026, 12, 20));
+
+            let (_, amount, _, _, date) = Controller::receipt_draft_fields("TOKO\nSUBTOTAL 90.000");
+            assert_eq!(amount, "0");
+            assert_eq!(date, None);
+        }
+
+        #[test]
         fn short_hold_is_discarded() {
             assert!(Controller::should_discard_hold(0));
             assert!(Controller::should_discard_hold(399));
@@ -3335,12 +3512,6 @@ mod android_ui {
     static WINDOW: OnceLock<Mutex<Option<slint::Weak<MainWindow>>>> = OnceLock::new();
     static CONTROLLER: OnceLock<Mutex<Option<Controller>>> = OnceLock::new();
     static APP: OnceLock<slint::android::AndroidApp> = OnceLock::new();
-
-    fn app_void(method: &str) {
-        if let Some(app) = APP.get() {
-            java_static_void(app, method);
-        }
-    }
 
     fn voice_press_start(
         window: &MainWindow,
@@ -3544,20 +3715,26 @@ mod android_ui {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelSelected(
-        _env: jni::JNIEnv<'_>,
-        _activity: jni::objects::JObject<'_>,
-        _value: jni::objects::JString<'_>,
-    ) {
-    }
-
-    #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onImageSelected(
-        _env: jni::JNIEnv<'_>,
+        mut env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
-        _path: jni::objects::JString<'_>,
-        _files_dir: jni::objects::JString<'_>,
+        path: jni::objects::JString<'_>,
+        files_dir: jni::objects::JString<'_>,
     ) {
+        let image_path = env
+            .get_string(&path)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let directory = env
+            .get_string(&files_dir)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            if !window.get_form_open() || image_path.is_empty() {
+                return;
+            }
+            controller.scan_receipt(window, image_path, directory, show_notice);
+        });
     }
 
     #[unsafe(no_mangle)]
@@ -3843,6 +4020,41 @@ mod android_ui {
             let app = app.clone();
             move || java_static_void(&app, "openAppSettings")
         });
+        window.on_open_scan({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_scan(&window);
+                }
+            }
+        });
+        window.on_scan_manual({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.scan_manual(&window);
+                }
+            }
+        });
+        window.on_scan_retry({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_scan(&window);
+                }
+            }
+        });
+        window.on_scan_camera({
+            let app = app.clone();
+            move || java_static_void(&app, "takePhoto")
+        });
+        window.on_scan_gallery({
+            let app = app.clone();
+            move || java_static_void(&app, "pickPhoto")
+        });
         window.on_close_form({
             let window_weak = window.as_weak();
             let controller = controller.clone();
@@ -3853,6 +4065,7 @@ mod android_ui {
                         controller.voice_cancel_press();
                         java_static_void(&app, "stopRecord");
                     }
+                    controller.scan_manual(&window);
                     window.set_form_open(false);
                 }
             }
