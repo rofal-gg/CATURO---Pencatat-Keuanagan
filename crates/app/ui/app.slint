@@ -2,9 +2,9 @@ import "fonts/DMSans-variable.ttf";
 import { Theme } from "theme.slint";
 import { Slider } from "std-widgets.slint";
 import {
-    Button, ButtonTone, CalcResult, Card, Chip, ChipTone, Choice, ChoiceRow, EmptyState,
-    HeaderIconButton, Icon, IconName, ManageItem, ManageRow, NavItem, ReportCategory, ReportPoint,
-    SectionHeading, TxRow, TxRowView,
+    AssistantMessage, Button, ButtonTone, CalcResult, Card, Chip, ChipTone, Choice, ChoiceRow,
+    EmptyState, HeaderIconButton, Icon, IconName, ManageItem, ManageRow, NavItem, ReportCategory,
+    ReportPoint, SectionHeading, TxRow, TxRowView,
 } from "components.slint";
 
 component QuickAction inherits Rectangle {
@@ -1063,6 +1063,407 @@ component PinField inherits Rectangle {
     }
 }
 
+component ChatBubble inherits Rectangle {
+    in property <AssistantMessage> message;
+    in property <float> scale: 1;
+    in property <length> max-bubble-width;
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    HorizontalLayout {
+        cross-axis-alignment: end;
+        alignment: root.message.sender == 1 ? LayoutAlignment.end : LayoutAlignment.start;
+        spacing: 8px * root.scale;
+        if root.message.sender == 0 : Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 28px * root.scale;
+            height: 28px * root.scale;
+            border-radius: 9px * root.scale;
+            background: Theme.primary;
+            VerticalLayout {
+                alignment: center;
+                HorizontalLayout {
+                    alignment: center;
+                    cross-axis-alignment: center;
+                    Icon {
+                        name: IconName.sparkles;
+                        size: 17px * root.scale;
+                        tint: Theme.card;
+                    }
+                }
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            min-width: 0px;
+            max-width: root.max-bubble-width;
+            border-width: 1px;
+            border-color: root.message.sender == 1 ? Theme.primary-fill :
+                root.message.tone == 1 ? #ff9f6859 :
+                root.message.tone == 2 ? #6c8ebf4d : Theme.line;
+            border-radius: 16px * root.scale;
+            background: root.message.sender == 1 ? Theme.primary-fill :
+                root.message.tone == 1 ? Theme.orange-soft :
+                root.message.tone == 2 ? Theme.blue-soft : Theme.card;
+            VerticalLayout {
+                alignment: start;
+                padding: 12px * root.scale;
+                spacing: 6px * root.scale;
+                if root.message.sender == 0 : Text {
+                    text: root.message.tone == 1 ? "MODE JUJUR" :
+                        root.message.tone == 2 ? "SARAN" : "ASISTEN CATURO";
+                    font-size: 10px * root.scale;
+                    font-weight: 700;
+                    letter-spacing: 0.8px * root.scale;
+                    color: root.message.tone == 1 ? Theme.orange-ink :
+                        root.message.tone == 2 ? Theme.blue-ink : Theme.primary-dark;
+                    wrap: no-wrap;
+                }
+                Text {
+                    text: root.message.text;
+                    font-size: 14px * root.scale;
+                    color: root.message.sender == 1 ? Theme.card : Theme.text;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+}
+
+component QuickPromptChip inherits Rectangle {
+    in property <string> label;
+    in property <float> scale: 1;
+    callback clicked();
+
+    height: 36px * root.scale;
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 18px * root.scale;
+    background: Theme.card;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        alignment: center;
+        padding-left: 12px * root.scale;
+        padding-right: 12px * root.scale;
+        Text {
+            text: root.label;
+            font-size: 12px * root.scale;
+            font-weight: 600;
+            color: Theme.primary-dark;
+            horizontal-stretch: 0;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+            wrap: no-wrap;
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+    }
+}
+
+component ChatActionButton inherits Rectangle {
+    in property <IconName> name;
+    in property <float> scale: 1;
+    in property <color> button-bg: Theme.primary-fill;
+    in property <bool> holding: false;
+    callback clicked();
+    callback press();
+    callback release();
+    callback cancel();
+
+    horizontal-stretch: 0;
+    vertical-stretch: 0;
+    width: 40px * root.scale;
+    height: 40px * root.scale;
+    border-radius: 13px * root.scale;
+    background: root.holding ? Theme.orange-ink : root.button-bg;
+    VerticalLayout {
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            cross-axis-alignment: center;
+            Icon {
+                name: root.name;
+                size: 20px * root.scale;
+                tint: Theme.card;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.clicked(); }
+        pointer-event(event) => {
+            if (event.button == PointerEventButton.left) {
+                if (event.kind == PointerEventKind.down) { root.press(); }
+                else if (event.kind == PointerEventKind.up) { root.release(); }
+                else if (event.kind == PointerEventKind.cancel) { root.cancel(); }
+            }
+        }
+    }
+}
+
+component AssistantChatView inherits VerticalLayout {
+    in property <float> scale: 1;
+    in property <[AssistantMessage]> assistant-messages: [];
+    in-out property <string> assistant-input: "";
+    in property <bool> assistant-busy: false;
+    in property <bool> assistant-model-ready: false;
+    in property <string> assistant-model-status: "";
+    in-out property <bool> assistant-import-open: false;
+    in property <bool> assistant-voice-holding: false;
+    in property <int> assistant-scroll-tick: 0;
+    callback assistant-send(string);
+    callback assistant-stop();
+    callback assistant-import-model();
+    callback assistant-voice-press();
+    callback assistant-voice-release();
+    callback assistant-voice-cancel();
+
+    changed assistant-scroll-tick => {
+        chat-list.scroll-to({ x: 0px, y: chat-list.content-height }, ScrollBehavior.instant);
+    }
+
+    spacing: 10px * root.scale;
+    padding-left: Theme.page-padding * root.scale;
+    padding-right: Theme.page-padding * root.scale;
+    padding-top: 4px * root.scale;
+    padding-bottom: 8px * root.scale;
+
+    Rectangle {
+        height: 84px * root.scale;
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+        background: Theme.primary-soft;
+        border-width: 1px;
+        border-color: #38a3a52e;
+        border-radius: Theme.tile-radius * root.scale;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 10px * root.scale;
+            padding: 12px * root.scale;
+            Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                width: 36px * root.scale;
+                height: 36px * root.scale;
+                border-radius: 11px * root.scale;
+                background: Theme.primary;
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Icon {
+                            name: IconName.star;
+                            size: 20px * root.scale;
+                            tint: Theme.card;
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                spacing: 2px * root.scale;
+                Text {
+                    text: root.assistant-model-ready ? "Model GGUF siap" : "Asisten butuh model GGUF";
+                    font-size: 13px * root.scale;
+                    font-weight: 700;
+                    color: Theme.primary-dark;
+                    wrap: no-wrap;
+                    overflow: elide;
+                }
+                Text {
+                    text: root.assistant-model-status;
+                    font-size: 11px * root.scale;
+                    color: Theme.primary-dark;
+                    wrap: word-wrap;
+                    overflow: elide;
+                    max-height: 32px * root.scale;
+                }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                width: 88px * root.scale;
+                height: 36px * root.scale;
+                border-radius: 18px * root.scale;
+                background: Theme.primary-fill;
+                VerticalLayout {
+                    alignment: center;
+                    HorizontalLayout {
+                        alignment: center;
+                        cross-axis-alignment: center;
+                        Text {
+                            text: root.assistant-model-ready ? "Ganti" : "Impor";
+                            font-size: 12px * root.scale;
+                            font-weight: 700;
+                            color: Theme.card;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: no-wrap;
+                        }
+                    }
+                }
+                TouchArea {
+                    clicked => { root.assistant-import-open = true; }
+                }
+            }
+        }
+    }
+
+    chat-list := Flickable {
+        vertical-stretch: 1;
+        VerticalLayout {
+            alignment: start;
+            spacing: 12px * root.scale;
+            padding: 4px * root.scale;
+            for message in root.assistant-messages : ChatBubble {
+                message: message;
+                scale: root.scale;
+                max-bubble-width: (root.width - 72px * root.scale) * 0.86;
+            }
+            if root.assistant-busy && root.assistant-messages.length > 0 &&
+                root.assistant-messages[root.assistant-messages.length - 1].text == "" : Rectangle {
+                horizontal-stretch: 0;
+                vertical-stretch: 0;
+                height: 42px * root.scale;
+                HorizontalLayout {
+                    cross-axis-alignment: center;
+                    spacing: 8px * root.scale;
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
+                        width: 28px * root.scale;
+                        height: 28px * root.scale;
+                        border-radius: 9px * root.scale;
+                        background: Theme.primary;
+                        VerticalLayout {
+                            alignment: center;
+                            HorizontalLayout {
+                                alignment: center;
+                                cross-axis-alignment: center;
+                                Icon {
+                                    name: IconName.sparkles;
+                                    size: 17px * root.scale;
+                                    tint: Theme.card;
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        horizontal-stretch: 0;
+                        vertical-stretch: 0;
+                        width: 72px * root.scale;
+                        height: 38px * root.scale;
+                        border-width: 1px;
+                        border-color: Theme.line;
+                        border-radius: 16px * root.scale;
+                        background: Theme.card;
+                        HorizontalLayout {
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            spacing: 5px * root.scale;
+                            Rectangle { width: 6px * root.scale; height: 6px * root.scale; border-radius: 3px * root.scale; background: Theme.primary; }
+                            Rectangle { width: 6px * root.scale; height: 6px * root.scale; border-radius: 3px * root.scale; background: Theme.primary; }
+                            Rectangle { width: 6px * root.scale; height: 6px * root.scale; border-radius: 3px * root.scale; background: Theme.primary; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    Flickable {
+        height: 40px * root.scale;
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+        HorizontalLayout {
+            spacing: 8px * root.scale;
+            padding-right: 8px * root.scale;
+            QuickPromptChip {
+                label: "Roast pengeluaranmu 🔥";
+                scale: root.scale;
+                clicked => { root.assistant-send("Roast pengeluaranmu"); }
+            }
+            QuickPromptChip {
+                label: "Kasih semangat 💪";
+                scale: root.scale;
+                clicked => { root.assistant-send("Kasih semangat"); }
+            }
+            QuickPromptChip {
+                label: "Tips hemat 💡";
+                scale: root.scale;
+                clicked => { root.assistant-send("Tips hemat"); }
+            }
+            QuickPromptChip {
+                label: "Cara investasi 📈";
+                scale: root.scale;
+                clicked => { root.assistant-send("Cara investasi"); }
+            }
+        }
+    }
+
+    Rectangle {
+        height: 56px * root.scale;
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+        background: Theme.card;
+        border-width: 1px;
+        border-color: Theme.line;
+        border-radius: 18px * root.scale;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 8px * root.scale;
+            padding: 8px * root.scale;
+            ChatActionButton {
+                name: IconName.mic;
+                scale: root.scale;
+                holding: root.assistant-voice-holding;
+                press => { root.assistant-voice-press(); }
+                release => { root.assistant-voice-release(); }
+                cancel => { root.assistant-voice-cancel(); }
+            }
+            Rectangle {
+                horizontal-stretch: 1;
+                min-width: 0px;
+                VerticalLayout {
+                    alignment: center;
+                    if root.assistant-input == "" : Text {
+                        text: root.assistant-voice-holding ? "Mendengarkan..." : "Tanya soal keuanganmu...";
+                        font-size: 14px * root.scale;
+                        color: Theme.icon-muted;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    TextInput {
+                        text <=> root.assistant-input;
+                        font-size: 14px * root.scale;
+                        color: Theme.text;
+                        single-line: true;
+                        enabled: !root.assistant-busy && !root.assistant-voice-holding;
+                        accepted => { root.assistant-send(root.assistant-input); }
+                    }
+                }
+            }
+            if root.assistant-busy : ChatActionButton {
+                name: IconName.close;
+                scale: root.scale;
+                button-bg: Theme.orange-ink;
+                clicked => { root.assistant-stop(); }
+            }
+            if !root.assistant-busy : ChatActionButton {
+                name: IconName.send;
+                scale: root.scale;
+                clicked => { root.assistant-send(root.assistant-input); }
+            }
+        }
+    }
+}
+
 export component MainWindow inherits Window {
     default-font-family: Theme.font-family;
     background: Theme.bg;
@@ -1121,6 +1522,17 @@ export component MainWindow inherits Window {
     in-out property <bool> scan-active: false;
     in-out property <string> scan-status: "";
     in-out property <bool> scan-failed: false;
+
+    in-out property <[AssistantMessage]> assistant-messages: [];
+    in-out property <string> assistant-input: "";
+    in-out property <bool> assistant-busy: false;
+    in-out property <bool> assistant-import-open: false;
+    in-out property <string> assistant-model-status: "Belum ada model GGUF";
+    in-out property <string> assistant-model-detail: "Impor file GGUF untuk mengaktifkan asisten offline.";
+    in-out property <bool> assistant-model-ready: false;
+    in-out property <string> assistant-free-space: "";
+    in-out property <bool> assistant-voice-holding: false;
+    in-out property <int> assistant-scroll-tick: 0;
 
     in-out property <bool> category-sheet-open: false;
     in-out property <bool> wallet-sheet-open: false;
@@ -1325,6 +1737,14 @@ export component MainWindow inherits Window {
     callback biometric-setup();
     callback unlock-pin();
     callback unlock-biometric();
+    callback assistant-send(string);
+    callback assistant-stop();
+    callback assistant-import-model();
+    callback assistant-delete-model();
+    callback assistant-close-import();
+    callback assistant-voice-press();
+    callback assistant-voice-release();
+    callback assistant-voice-cancel();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -1398,7 +1818,18 @@ export component MainWindow inherits Window {
         if (!root.settings-open) { back-scope.focus(); }
     }
     changed form-open => {
-        if (!root.form-open) { back-scope.focus(); }
+        if (!root.form-open) {
+            root.scan-active = false;
+            root.scan-status = "";
+            root.scan-failed = false;
+            root.voice-stage = 0;
+            root.voice-listening = false;
+            root.voice-busy = false;
+            root.category-sheet-open = false;
+            root.wallet-sheet-open = false;
+            root.date-sheet-open = false;
+            back-scope.focus();
+        }
     }
     changed scan-active => {
         if (!root.scan-active) { back-scope.focus(); }
@@ -1433,6 +1864,9 @@ export component MainWindow inherits Window {
     changed pin-lock-open => {
         if (!root.pin-lock-open) { back-scope.focus(); }
     }
+    changed assistant-import-open => {
+        if (!root.assistant-import-open) { back-scope.focus(); }
+    }
     changed pin-lock-seconds => {
         if (root.pin-lock-seconds > 0) { pin-timer.running = true; }
     }
@@ -1465,6 +1899,9 @@ export component MainWindow inherits Window {
                 if (root.pin-lock-open) {
                     accept
                 } else if (root.back-guard) {
+                    accept
+                } else if (root.assistant-import-open) {
+                    root.assistant-close-import();
                     accept
                 } else {
                     root.back-guard = true;
@@ -1975,14 +2412,22 @@ export component MainWindow inherits Window {
                     }
                 }
             }
-            if root.active-tab == 1 : EmptyState {
-                vertical-stretch: 0;
-                alignment: start;
-                padding-top: 32px * root.scale;
+            if root.active-tab == 1 : AssistantChatView {
                 scale: root.scale;
-                name: root.tab-icon;
-                title: "Segera hadir";
-                description: "Konten tab ini akan hadir di tahap berikutnya.";
+                assistant-messages <=> root.assistant-messages;
+                assistant-input <=> root.assistant-input;
+                assistant-busy <=> root.assistant-busy;
+                assistant-model-ready <=> root.assistant-model-ready;
+                assistant-model-status <=> root.assistant-model-status;
+                assistant-import-open <=> root.assistant-import-open;
+                assistant-voice-holding <=> root.assistant-voice-holding;
+                assistant-scroll-tick <=> root.assistant-scroll-tick;
+                assistant-send(text) => { root.assistant-send(text); }
+                assistant-stop => { root.assistant-stop(); }
+                assistant-import-model => { root.assistant-import-model(); }
+                assistant-voice-press => { root.assistant-voice-press(); }
+                assistant-voice-release => { root.assistant-voice-release(); }
+                assistant-voice-cancel => { root.assistant-voice-cancel(); }
             }
             if root.active-tab == 2 : Flickable {
                 VerticalLayout {
@@ -3016,10 +3461,10 @@ export component MainWindow inherits Window {
                 }
             }
         }
-            if root.voice-stage != 0 : Card {
+            if root.form-open && root.voice-stage != 0 : Card {
             scale: root.scale;
             x: Theme.page-padding * root.scale;
-            y: 16px * root.scale;
+            y: 120px * root.scale + root.top-inset;
             z: 10;
             width: root.width - 32px * root.scale;
             height: (root.voice-stage == 3 ? 340px : root.voice-stage == 4 ? 290px : 150px) * root.scale;
@@ -5274,6 +5719,143 @@ export component MainWindow inherits Window {
                 color: Theme.muted;
                 horizontal-alignment: center;
                 wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.assistant-import-open : Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            x: 0;
+            y: 0;
+            padding-top: 16px * root.scale + root.top-inset;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            padding-left: Theme.page-padding * root.scale;
+            padding-right: Theme.page-padding * root.scale;
+            spacing: 14px * root.scale;
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                spacing: 16px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "CATURO";
+                        font-size: 13px * root.scale;
+                        font-weight: 600;
+                        letter-spacing: 0.78px * root.scale;
+                        color: Theme.primary-dark;
+                    }
+                    Text {
+                        text: "Impor Model GGUF";
+                        font-size: 24px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                        wrap: word-wrap;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 44px * root.scale;
+                    height: 44px * root.scale;
+                    border-radius: 12px * root.scale;
+                    border-width: 1px;
+                    border-color: Theme.line;
+                    background: Theme.card;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            Icon {
+                                name: IconName.close;
+                                size: 20px * root.scale;
+                                tint: Theme.muted;
+                            }
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.assistant-close-import(); }
+                    }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 12px * root.scale;
+                    padding-bottom: 12px * root.scale;
+                    Card {
+                        scale: root.scale;
+                        VerticalLayout {
+                            spacing: 8px * root.scale;
+                            padding: 14px * root.scale;
+                            Text {
+                                text: "Model tidak ikut dikemas dalam APK";
+                                font-size: 15px * root.scale;
+                                font-weight: 700;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: "Unduh file model GGUF lewat browser di HP, lalu pilih file itu di sini. Model disalin ke penyimpanan aplikasi dan dipakai sepenuhnya offline. Contoh yang disarankan: Qwen2.5-1.5B-Instruct Q4_K_M (±1 GB). Model 14B tidak didukung.";
+                                font-size: 13px * root.scale;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Card {
+                        scale: root.scale;
+                        VerticalLayout {
+                            spacing: 6px * root.scale;
+                            padding: 14px * root.scale;
+                            Text {
+                                text: root.assistant-model-ready ? "Model aktif" : "Belum ada model";
+                                font-size: 15px * root.scale;
+                                font-weight: 700;
+                                color: Theme.primary-dark;
+                            }
+                            Text {
+                                text: root.assistant-model-status;
+                                font-size: 13px * root.scale;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                            Text {
+                                text: root.assistant-model-detail;
+                                font-size: 12px * root.scale;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                            if root.assistant-free-space != "" : Text {
+                                text: root.assistant-free-space;
+                                font-size: 12px * root.scale;
+                                color: Theme.muted;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+                    Button {
+                        scale: root.scale;
+                        text: root.assistant-model-ready ? "Ganti Model GGUF" : "Pilih File GGUF";
+                        clicked => { root.assistant-import-model(); }
+                    }
+                    if root.assistant-model-ready : Button {
+                        scale: root.scale;
+                        tone: ButtonTone.ghost;
+                        danger: true;
+                        text: "Hapus Model";
+                        clicked => { root.assistant-delete-model(); }
+                    }
+                    Text {
+                        text: "Semua pertanyaan dijawab dari ringkasan keuangan yang dihitung aplikasi. Asisten tidak mengubah data dan tidak memerlukan internet.";
+                        font-size: 12px * root.scale;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+                }
             }
         }
     }

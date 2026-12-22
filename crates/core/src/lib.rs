@@ -1,3 +1,4 @@
+pub mod assistant;
 pub mod backup;
 pub mod balance;
 pub mod budget;
@@ -15,6 +16,7 @@ pub mod repository;
 pub mod utterance;
 pub mod wallet_ops;
 
+pub use assistant::{build_system_prompt, finance_summary};
 pub use balance::{Cashflow, cashflow, total_balance, wallet_balance};
 pub use calculator::{
     AgeInput, AgeResult, CompoundInput, CompoundResult, SmokingInput, SmokingResult,

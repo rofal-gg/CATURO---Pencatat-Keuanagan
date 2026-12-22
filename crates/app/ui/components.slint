@@ -53,6 +53,12 @@ export struct ManageItem {
     icon: IconName,
 }
 
+export struct AssistantMessage {
+    sender: int,
+    tone: int,
+    text: string,
+}
+
 export component Icon inherits Image {
     in property <IconName> name: IconName.home;
     in property <length> size: 24px;

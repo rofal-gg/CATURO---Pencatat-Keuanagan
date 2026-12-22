@@ -7,7 +7,15 @@ mod data {
     use std::fs;
     use std::path::Path;
 
-    use ai::{ReceiptOcr, SpeechToText};
+    use ai::{ChatModel, ReceiptOcr, SpeechToText};
+    #[cfg(feature = "llm")]
+    fn chat_engine() -> ai::LlamaChatModel {
+        ai::LlamaChatModel
+    }
+    #[cfg(not(feature = "llm"))]
+    fn chat_engine() -> ai::MockChatModel {
+        ai::MockChatModel
+    }
     #[cfg(feature = "ocr")]
     fn receipt_engine() -> ai::PpOcrReceiptOcr {
         ai::PpOcrReceiptOcr
@@ -25,6 +33,7 @@ mod data {
         ai::MockSpeechToText
     }
 
+    use caturo_core::assistant::build_system_prompt;
     use caturo_core::backup::{export_backup, import_backup};
     use caturo_core::balance::{cashflow, total_balance, wallet_balance};
     use caturo_core::budget::{BudgetStatus, budget_status};
@@ -49,7 +58,8 @@ mod data {
     use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
     use super::{
-        CalcResult, Choice, IconName, MainWindow, ManageItem, ReportCategory, ReportPoint, TxRow,
+        AssistantMessage, CalcResult, Choice, IconName, MainWindow, ManageItem, ReportCategory,
+        ReportPoint, TxRow,
     };
 
     const MONTHS: [&str; 12] = [
@@ -80,6 +90,10 @@ mod data {
         scan_running: Arc<AtomicBool>,
         scan_discard: Arc<AtomicBool>,
         draft_source: Arc<Mutex<Source>>,
+        llm_running: Arc<AtomicBool>,
+        llm_stop: Arc<AtomicBool>,
+        pub(crate) voice_chat_target: Arc<AtomicBool>,
+        assistant_model_path: Arc<Mutex<Option<String>>>,
     }
 
     impl Controller {
@@ -96,6 +110,10 @@ mod data {
                 scan_running: Arc::new(AtomicBool::new(false)),
                 scan_discard: Arc::new(AtomicBool::new(false)),
                 draft_source: Arc::new(Mutex::new(Source::Manual)),
+                llm_running: Arc::new(AtomicBool::new(false)),
+                llm_stop: Arc::new(AtomicBool::new(false)),
+                voice_chat_target: Arc::new(AtomicBool::new(false)),
+                assistant_model_path: Arc::new(Mutex::new(None)),
             }
         }
 
@@ -763,13 +781,17 @@ mod data {
             window.set_date_sheet_open(false);
         }
 
-        pub fn open_form(&self, window: &MainWindow) {
-            *self.draft_source.lock().expect("draft source lock") = Source::Manual;
+        pub fn close_form_modes(&self, window: &MainWindow) {
+            self.scan_discard.store(true, Ordering::SeqCst);
             window.set_scan_active(false);
             window.set_scan_status("".into());
             window.set_scan_failed(false);
-            window.set_voice_listening(false);
-            window.set_voice_busy(false);
+            self.voice_reset(window);
+        }
+
+        pub fn open_form(&self, window: &MainWindow) {
+            *self.draft_source.lock().expect("draft source lock") = Source::Manual;
+            self.close_form_modes(window);
             window.set_form_editing(false);
             window.set_form_edit_id(0);
             window.set_today_pressed(false);
@@ -948,11 +970,20 @@ mod data {
             if self.voice_running.swap(true, Ordering::SeqCst) {
                 return;
             }
+            let for_chat = self.voice_chat_target.swap(false, Ordering::SeqCst);
             window.set_voice_listening(false);
             window.set_voice_busy(true);
-            window.set_voice_stage(2);
-            window.set_voice_status("Memproses suara...".into());
-            window.set_voice_detail("Mohon tunggu, ucapan sedang dikenali.".into());
+            if for_chat {
+                window.set_assistant_voice_holding(false);
+                window.set_voice_stage(0);
+                window.set_voice_status("".into());
+                window.set_voice_detail("".into());
+                show_notice(window, "Memproses suara...");
+            } else {
+                window.set_voice_stage(2);
+                window.set_voice_status("Memproses suara...".into());
+                window.set_voice_detail("Mohon tunggu, ucapan sedang dikenali.".into());
+            }
             let model_dir = format!("{files_dir}/stt/model");
             let controller = self.clone();
             let weak = window.as_weak();
@@ -964,15 +995,274 @@ mod data {
                     if let Some(window) = weak.upgrade() {
                         match result {
                             Ok(transcription) => {
-                                controller.apply_voice_draft(&window, &transcription.text, notice)
+                                if for_chat {
+                                    controller.apply_chat_voice(
+                                        &window,
+                                        &transcription.text,
+                                        notice,
+                                    );
+                                } else {
+                                    controller.apply_voice_draft(
+                                        &window,
+                                        &transcription.text,
+                                        notice,
+                                    );
+                                }
                             }
                             Err(error) => {
-                                controller.voice_failure(&window, "Gagal mengenali suara", &error)
+                                if for_chat {
+                                    window.set_assistant_voice_holding(false);
+                                    show_notice(
+                                        &window,
+                                        &format!("Gagal mengenali suara: {error}"),
+                                    );
+                                } else {
+                                    controller.voice_failure(
+                                        &window,
+                                        "Gagal mengenali suara",
+                                        &error,
+                                    );
+                                }
                             }
                         }
                     }
                 });
             });
+        }
+
+        pub fn is_llm_running(&self) -> bool {
+            self.llm_running.load(Ordering::SeqCst)
+        }
+
+        fn valid_gguf(path: &str) -> bool {
+            let Ok(mut file) = fs::File::open(path) else {
+                return false;
+            };
+            use std::io::Read;
+            let mut magic = [0_u8; 4];
+            if file.read_exact(&mut magic).is_err() {
+                return false;
+            }
+            &magic == b"GGUF"
+        }
+
+        pub fn refresh_assistant_model(&self, window: &MainWindow, available_bytes: i64) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let stored = repo.get_setting("assistant_model_path").ok().flatten();
+            drop(repo);
+
+            let mut path = stored.filter(|p| Self::valid_gguf(p));
+            if path.is_none() {
+                let dir = Path::new(&self.files_dir).join("models");
+                let mut found = Vec::new();
+                if let Ok(entries) = fs::read_dir(&dir) {
+                    for entry in entries.flatten() {
+                        let candidate = entry.path();
+                        if candidate.extension().and_then(|e| e.to_str()) == Some("gguf") {
+                            if let Some(text) = candidate.to_str() {
+                                if Self::valid_gguf(text) {
+                                    found.push(text.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+                found.sort();
+                path = found.into_iter().next();
+            }
+
+            let ready = path.is_some();
+            *self.assistant_model_path.lock().expect("model path lock") = path.clone();
+            if let Ok(repo) = self.repo.lock() {
+                let _ = repo.set_setting("assistant_model_path", path.as_deref().unwrap_or(""));
+            }
+            let status = match &path {
+                Some(text) => Path::new(text)
+                    .file_name()
+                    .map(|name| name.to_string_lossy().into_owned())
+                    .unwrap_or_else(|| text.clone()),
+                None => "Belum ada model".to_string(),
+            };
+            let size_mb = path
+                .as_deref()
+                .and_then(|text| fs::metadata(text).ok())
+                .map(|meta| meta.len() / (1024 * 1024));
+            let detail = match size_mb {
+                Some(mb) => format!("File GGUF terverifikasi · {mb} MB · tersimpan di perangkat"),
+                None => "Pilih file GGUF untuk mengaktifkan tanya jawab offline.".to_string(),
+            };
+            window.set_assistant_model_ready(ready);
+            window.set_assistant_model_status(status.into());
+            window.set_assistant_model_detail(detail.into());
+            window.set_assistant_free_space(
+                format!("Ruang kosong: {} MB", available_bytes / (1024 * 1024)).into(),
+            );
+        }
+
+        pub fn handle_model_import(
+            &self,
+            window: &MainWindow,
+            value: &str,
+            available_bytes: i64,
+            notice: fn(&MainWindow, &str),
+        ) {
+            if let Some(reason) = value.strip_prefix("ERROR: ") {
+                notice(window, &format!("Gagal mengimpor model: {reason}"));
+                return;
+            }
+            if !Self::valid_gguf(value) {
+                notice(window, "Gagal mengimpor model: file bukan GGUF");
+                return;
+            }
+            if let Ok(repo) = self.repo.lock() {
+                let _ = repo.set_setting("assistant_model_path", value);
+            }
+            self.refresh_assistant_model(window, available_bytes);
+            window.set_assistant_import_open(false);
+            notice(window, "Model GGUF siap digunakan");
+        }
+
+        pub fn delete_assistant_model(
+            &self,
+            window: &MainWindow,
+            available_bytes: i64,
+            notice: fn(&MainWindow, &str),
+        ) {
+            let path = self
+                .assistant_model_path
+                .lock()
+                .expect("model path lock")
+                .clone();
+            if let Some(path) = path {
+                let _ = fs::remove_file(&path);
+            }
+            if let Ok(repo) = self.repo.lock() {
+                let _ = repo.set_setting("assistant_model_path", "");
+            }
+            self.refresh_assistant_model(window, available_bytes);
+            notice(window, "Model dihapus dari perangkat");
+        }
+
+        pub fn apply_chat_voice(
+            &self,
+            window: &MainWindow,
+            text: &str,
+            notice: fn(&MainWindow, &str),
+        ) {
+            window.set_assistant_voice_holding(false);
+            let clean = text.trim();
+            if clean.is_empty() {
+                notice(window, "Ucapan kosong. Coba lagi.");
+                return;
+            }
+            window.set_assistant_input(clean.into());
+            notice(window, "Ucapan tersalin ke kolom chat");
+        }
+
+        pub fn send_assistant(
+            &self,
+            window: &MainWindow,
+            text: &str,
+            notice: fn(&MainWindow, &str),
+        ) {
+            let question = text.trim().to_string();
+            if question.is_empty()
+                || window.get_assistant_busy()
+                || self.llm_running.load(Ordering::SeqCst)
+            {
+                return;
+            }
+            if self.voice_running.load(Ordering::SeqCst) || self.scan_running.load(Ordering::SeqCst)
+            {
+                notice(window, "Selesaikan proses lain terlebih dahulu");
+                return;
+            }
+            let model_path = self
+                .assistant_model_path
+                .lock()
+                .expect("model path lock")
+                .clone();
+            let Some(model_path) = model_path.filter(|path| Self::valid_gguf(path)) else {
+                window.set_assistant_import_open(true);
+                notice(window, "Impor model GGUF terlebih dahulu");
+                return;
+            };
+            let system_prompt = {
+                let Ok(repo) = self.repo.lock() else {
+                    return;
+                };
+                match build_system_prompt(&repo, Self::today()) {
+                    Ok(prompt) => prompt,
+                    Err(_) => {
+                        notice(window, "Ringkasan keuangan tidak dibaca");
+                        return;
+                    }
+                }
+            };
+            #[cfg(debug_assertions)]
+            eprintln!("CATURO_ASSISTANT_CONTEXT:\n{system_prompt}");
+
+            let model = window.get_assistant_messages();
+            let Some(messages) = model.as_any().downcast_ref::<VecModel<AssistantMessage>>() else {
+                return;
+            };
+            messages.push(AssistantMessage {
+                sender: 1,
+                tone: 0,
+                text: question.clone().into(),
+            });
+            let answer_index = messages.row_count();
+            messages.push(AssistantMessage {
+                sender: 0,
+                tone: 0,
+                text: "".into(),
+            });
+            window.set_assistant_input("".into());
+            window.set_assistant_busy(true);
+            window.set_assistant_scroll_tick(window.get_assistant_scroll_tick() + 1);
+
+            self.llm_stop.store(false, Ordering::SeqCst);
+            if self.llm_running.swap(true, Ordering::SeqCst) {
+                window.set_assistant_busy(false);
+                return;
+            }
+            let stop = self.llm_stop.clone();
+            let running = self.llm_running.clone();
+            let weak = window.as_weak();
+            std::thread::spawn(move || {
+                let result = chat_engine().answer_once(
+                    &model_path,
+                    &system_prompt,
+                    &question,
+                    192,
+                    &stop,
+                    &|token| {
+                        let weak = weak.clone();
+                        let owned = token.to_string();
+                        let _ = slint::invoke_from_event_loop(move || {
+                            if let Some(window) = weak.upgrade() {
+                                append_assistant_token(&window, answer_index, &owned);
+                            }
+                        });
+                    },
+                );
+                let _ = slint::invoke_from_event_loop(move || {
+                    running.store(false, Ordering::SeqCst);
+                    if let Some(window) = weak.upgrade() {
+                        finish_assistant_answer(&window, answer_index, result.map(|_| ()));
+                    }
+                });
+            });
+        }
+
+        pub fn stop_assistant(&self, window: &MainWindow) {
+            if window.get_assistant_busy() {
+                self.llm_stop.store(true, Ordering::SeqCst);
+                window.set_assistant_busy(false);
+                show_notice(window, "Jawaban dihentikan");
+            }
         }
 
         pub fn open_scan(&self, window: &MainWindow) {
@@ -985,10 +1275,7 @@ mod data {
         }
 
         pub fn scan_manual(&self, window: &MainWindow) {
-            self.scan_discard.store(true, Ordering::SeqCst);
-            window.set_scan_active(false);
-            window.set_scan_status("".into());
-            window.set_scan_failed(false);
+            self.close_form_modes(window);
         }
 
         pub fn scan_failure(&self, window: &MainWindow, detail: &str) {
@@ -1094,7 +1381,9 @@ mod data {
                 let _ = slint::invoke_from_event_loop(move || {
                     controller.scan_running.store(false, Ordering::SeqCst);
                     if let Some(window) = weak.upgrade() {
-                        if controller.scan_discard.swap(false, Ordering::SeqCst) {
+                        if controller.scan_discard.swap(false, Ordering::SeqCst)
+                            || !window.get_form_open()
+                        {
                             return;
                         }
                         match result {
@@ -1145,6 +1434,7 @@ mod data {
             let category_id = tx.category_id.unwrap_or(-1);
             drop(repo);
 
+            self.close_form_modes(window);
             window.set_form_editing(true);
             window.set_form_edit_id(id);
             window.set_today_pressed(false);
@@ -1245,6 +1535,7 @@ mod data {
             };
             match result {
                 Ok(()) => {
+                    self.close_form_modes(window);
                     window.set_form_open(false);
                     self.refresh(window);
                     notice(
@@ -3327,6 +3618,48 @@ mod data {
         window.invoke_show_notice(SharedString::from(message));
     }
 
+    fn append_assistant_token(window: &MainWindow, index: usize, token: &str) {
+        let model = window.get_assistant_messages();
+        if let Some(messages) = model.as_any().downcast_ref::<VecModel<AssistantMessage>>() {
+            if index < messages.row_count() {
+                let mut row = messages.row_data(index).unwrap_or(AssistantMessage {
+                    sender: 0,
+                    tone: 0,
+                    text: "".into(),
+                });
+                let mut text = row.text.to_string();
+                text.push_str(token);
+                row.text = text.into();
+                messages.set_row_data(index, row);
+            }
+            window.set_assistant_scroll_tick(window.get_assistant_scroll_tick() + 1);
+        }
+    }
+
+    fn finish_assistant_answer(window: &MainWindow, index: usize, result: Result<(), String>) {
+        window.set_assistant_busy(false);
+        let model = window.get_assistant_messages();
+        if let Some(messages) = model.as_any().downcast_ref::<VecModel<AssistantMessage>>() {
+            if index < messages.row_count() {
+                let mut row = messages.row_data(index).unwrap_or(AssistantMessage {
+                    sender: 0,
+                    tone: 0,
+                    text: "".into(),
+                });
+                if let Err(error) = result {
+                    let detail: String = error.chars().take(180).collect();
+                    row.text = format!("Gagal menjawab: {detail}").into();
+                } else if row.text.trim().is_empty() {
+                    row.text = "Jawaban dihentikan.".into();
+                }
+                #[cfg(debug_assertions)]
+                eprintln!("CATURO_ASSISTANT_ANSWER: {}", row.text);
+                messages.set_row_data(index, row);
+            }
+            window.set_assistant_scroll_tick(window.get_assistant_scroll_tick() + 1);
+        }
+    }
+
     #[cfg(test)]
     mod tests {
         use super::*;
@@ -3507,6 +3840,8 @@ mod android_ui {
         show_notice,
     };
     use caturo_core::Repository;
+    use slint::{ModelRc, VecModel};
+    use std::sync::atomic::Ordering;
     use std::sync::{Mutex, OnceLock};
 
     static WINDOW: OnceLock<Mutex<Option<slint::Weak<MainWindow>>>> = OnceLock::new();
@@ -3517,17 +3852,32 @@ mod android_ui {
         window: &MainWindow,
         controller: &Controller,
         app: &slint::android::AndroidApp,
+        for_chat: bool,
     ) {
         if window.get_voice_busy() || window.get_voice_listening() {
             return;
         }
-        if !window.get_form_open() {
-            controller.open_form(window);
+        if controller.is_llm_running() {
+            show_notice(window, "Tunggu jawaban asisten selesai");
+            return;
         }
+        if !for_chat {
+            if !window.get_form_open() {
+                controller.open_form(window);
+            } else {
+                controller.close_form_modes(window);
+            }
+        }
+        controller
+            .voice_chat_target
+            .store(for_chat, Ordering::SeqCst);
         let granted = java_static_bool(app, "micPermissionGranted").unwrap_or(false);
         if granted {
             if controller.voice_begin_press() {
                 controller.begin_listening(window);
+                if for_chat {
+                    window.set_assistant_voice_holding(true);
+                }
                 java_static_void(app, "startRecord");
             }
         } else {
@@ -3544,9 +3894,13 @@ mod android_ui {
         if !controller.voice_is_pressed() {
             return;
         }
+        let for_chat = controller.voice_chat_target.load(Ordering::SeqCst);
         let held = controller.voice_hold_ms();
         let discard = Controller::should_discard_hold(held);
         controller.voice_end_press(discard);
+        if for_chat {
+            window.set_assistant_voice_holding(false);
+        }
         java_static_void(app, "stopRecord");
         if discard {
             controller.voice_reset(window);
@@ -3562,7 +3916,11 @@ mod android_ui {
         if !controller.voice_is_pressed() {
             return;
         }
+        let for_chat = controller.voice_chat_target.swap(false, Ordering::SeqCst);
         controller.voice_cancel_press();
+        if for_chat {
+            window.set_assistant_voice_holding(false);
+        }
         java_static_void(app, "stopRecord");
         controller.voice_reset(window);
     }
@@ -3753,10 +4111,16 @@ mod android_ui {
             .map(|text| text.to_string_lossy().into_owned())
             .unwrap_or_default();
         dispatch(move |window, controller| {
-            if controller.voice_take_discard() || !window.get_form_open() || wav_path.is_empty() {
+            if controller.voice_take_discard() {
+                controller.voice_chat_target.store(false, Ordering::SeqCst);
+                window.set_assistant_voice_holding(false);
                 return;
             }
-            controller.transcribe_voice(window, wav_path, directory, show_notice);
+            if (window.get_form_open() || controller.voice_chat_target.load(Ordering::SeqCst))
+                && !wav_path.is_empty()
+            {
+                controller.transcribe_voice(window, wav_path, directory, show_notice);
+            }
         });
     }
 
@@ -3787,7 +4151,12 @@ mod android_ui {
         dispatch(move |window, controller| {
             if let Some(reason) = value.strip_prefix("ERROR: ") {
                 controller.voice_end_press(true);
-                controller.voice_failure(window, "Gagal merekam", reason);
+                if controller.voice_chat_target.swap(false, Ordering::SeqCst) {
+                    window.set_assistant_voice_holding(false);
+                    show_notice(window, "Gagal merekam");
+                } else {
+                    controller.voice_failure(window, "Gagal merekam", reason);
+                }
             }
         });
     }
@@ -3888,6 +4257,61 @@ mod android_ui {
         });
     }
 
+    fn java_static_long(app: &slint::android::AndroidApp, method: &str) -> i64 {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+            return 0;
+        };
+        let mut env = match vm.attach_current_thread() {
+            Ok(env) => env,
+            Err(_) => return 0,
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let value = env.call_static_method(class, method, "()J", &[])?;
+            value.j()
+        })();
+        std::mem::forget(activity);
+        result.unwrap_or(0)
+    }
+
+    fn available_bytes(app: &slint::android::AndroidApp) -> i64 {
+        java_static_long(app, "availableBytes")
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onAssistantAsk(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        question: jni::objects::JString<'_>,
+    ) {
+        let value = env
+            .get_string(&question)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        dispatch(move |window, controller| {
+            window.set_active_tab(1);
+            controller.send_assistant(window, &value, show_notice);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelImported(
+        mut env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        path: jni::objects::JString<'_>,
+    ) {
+        let value = env
+            .get_string(&path)
+            .map(|text| text.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let free = APP.get().map(|app| available_bytes(app)).unwrap_or(0);
+        dispatch(move |window, controller| {
+            controller.handle_model_import(window, &value, free, show_notice);
+        });
+    }
+
     #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onBiometricResult(
         mut env: jni::JNIEnv<'_>,
@@ -3933,6 +4357,14 @@ mod android_ui {
         Controller::set_report_date(&window, 1, today);
         Controller::set_report_date(&window, 2, today);
         controller.refresh(&window);
+        controller.refresh_assistant_model(&window, available_bytes(&app));
+        window.set_assistant_messages(ModelRc::new(VecModel::from(vec![
+            AssistantMessage {
+                sender: 0,
+                tone: 0,
+                text: "Halo! Aku asisten caturo. Cerita soal keuangan usahamu, nanti aku bantu lihat polanya. 😊".into(),
+            },
+        ])));
         controller.check_pin_lock(&window);
 
         let notice = |window: &MainWindow, message: &str| show_notice(window, message);
@@ -3979,7 +4411,7 @@ mod android_ui {
             let app = app.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
-                    voice_press_start(&window, &controller, &app);
+                    voice_press_start(&window, &controller, &app, false);
                 }
             }
         });
@@ -4008,7 +4440,7 @@ mod android_ui {
             let controller = controller.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
-                    controller.voice_reset(&window);
+                    controller.close_form_modes(&window);
                 }
             }
         });
@@ -4019,6 +4451,36 @@ mod android_ui {
         window.on_voice_app_settings({
             let app = app.clone();
             move || java_static_void(&app, "openAppSettings")
+        });
+        window.on_assistant_voice_press({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    voice_press_start(&window, &controller, &app, true);
+                }
+            }
+        });
+        window.on_assistant_voice_release({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    voice_press_end(&window, &controller, &app);
+                }
+            }
+        });
+        window.on_assistant_voice_cancel({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let app = app.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    voice_press_abort(&window, &controller, &app);
+                }
+            }
         });
         window.on_open_scan({
             let window_weak = window.as_weak();
@@ -4065,7 +4527,7 @@ mod android_ui {
                         controller.voice_cancel_press();
                         java_static_void(&app, "stopRecord");
                     }
-                    controller.scan_manual(&window);
+                    controller.close_form_modes(&window);
                     window.set_form_open(false);
                 }
             }
@@ -4533,6 +4995,47 @@ mod android_ui {
         window.on_unlock_biometric({
             let app = app.clone();
             move || java_static_void(&app, "authenticateBiometric")
+        });
+
+        window.on_assistant_send({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |text| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.send_assistant(&window, &text, show_notice);
+                }
+            }
+        });
+        window.on_assistant_stop({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.stop_assistant(&window);
+                }
+            }
+        });
+        window.on_assistant_import_model({
+            let app = app.clone();
+            move || java_static_void(&app, "pickModel")
+        });
+        window.on_assistant_delete_model({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            let free = available_bytes(&app);
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.delete_assistant_model(&window, free, show_notice);
+                }
+            }
+        });
+        window.on_assistant_close_import({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_assistant_import_open(false);
+                }
+            }
         });
 
         window.run().unwrap();

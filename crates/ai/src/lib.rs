@@ -23,6 +23,7 @@ pub trait ChatModel: Send + Sync {
     fn answer_once(
         &self,
         model_path: &str,
+        system_prompt: &str,
         prompt: &str,
         max_tokens: usize,
         stop: &AtomicBool,
@@ -36,6 +37,7 @@ impl ChatModel for MockChatModel {
     fn answer_once(
         &self,
         _model_path: &str,
+        _system_prompt: &str,
         _prompt: &str,
         max_tokens: usize,
         stop: &AtomicBool,
@@ -343,6 +345,7 @@ impl ChatModel for LlamaChatModel {
     fn answer_once(
         &self,
         model_path: &str,
+        system_prompt: &str,
         prompt: &str,
         max_tokens: usize,
         stop: &AtomicBool,
@@ -364,7 +367,7 @@ impl ChatModel for LlamaChatModel {
         let model = LlamaModel::load_from_file(&backend, model_path, &*model_params)
             .map_err(|e| format!("Model gagal dimuat: {e:?}"))?;
 
-        let full_prompt = match build_prompt(&model, prompt) {
+        let full_prompt = match build_prompt(&model, system_prompt, prompt) {
             Ok(value) => value,
             Err(reason) => {
                 eprintln!("chat template tidak dipakai: {reason}");
@@ -458,17 +461,18 @@ impl ChatModel for LlamaChatModel {
 }
 
 #[cfg(feature = "llm")]
-fn build_prompt(model: &llama_cpp_2::model::LlamaModel, prompt: &str) -> Result<String, String> {
+fn build_prompt(
+    model: &llama_cpp_2::model::LlamaModel,
+    system_prompt: &str,
+    prompt: &str,
+) -> Result<String, String> {
     use llama_cpp_2::model::{LlamaChatMessage, LlamaChatTemplate};
 
     let template: LlamaChatTemplate = model
         .chat_template(None)
         .map_err(|e| format!("template tidak ada: {e:?}"))?;
-    let system = LlamaChatMessage::new(
-        "system".to_string(),
-        "Jawab singkat dalam bahasa Indonesia.".to_string(),
-    )
-    .map_err(|e| format!("pesan sistem invalid: {e:?}"))?;
+    let system = LlamaChatMessage::new("system".to_string(), system_prompt.to_string())
+        .map_err(|e| format!("pesan sistem invalid: {e:?}"))?;
     let user = LlamaChatMessage::new("user".to_string(), prompt.to_string())
         .map_err(|e| format!("pesan pengguna invalid: {e:?}"))?;
     model
@@ -591,7 +595,7 @@ mod tests {
         let stop = AtomicBool::new(false);
         let answer = std::cell::RefCell::new(String::new());
         let stats = MockChatModel
-            .answer_once("tidak dipakai", "halo", 128, &stop, &|text| {
+            .answer_once("tidak dipakai", "sistem", "halo", 128, &stop, &|text| {
                 answer.borrow_mut().push_str(text)
             })
             .unwrap();

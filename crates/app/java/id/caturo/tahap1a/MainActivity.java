@@ -43,6 +43,10 @@ public class MainActivity extends NativeActivity {
 
     public native void onBiometricResult(boolean success, String message);
 
+    public native void onModelImported(String path);
+
+    public native void onAssistantAsk(String question);
+
     public static void pickPhoto() {
         PhotoPicker.pickPhoto();
     }
@@ -74,6 +78,15 @@ public class MainActivity extends NativeActivity {
     public static void pickCsv() {
         FilePicker.pickCsv();
     }
+
+    public static void pickModel() {
+        ModelImporter.pickModel();
+    }
+
+    public static long availableBytes() {
+        return ModelImporter.availableBytes(instance);
+    }
+
 
     public static void pickBackup() {
         FilePicker.pickBackup();
@@ -157,6 +170,16 @@ public class MainActivity extends NativeActivity {
             final String backup = testBackup;
             getWindow().getDecorView().postDelayed(() -> onBackupSelected(backup), 5500);
         }
+        String testModel = getIntent().getStringExtra("caturo_test_model");
+        if (testModel != null && !testModel.isEmpty()) {
+            final String model = testModel;
+            getWindow().getDecorView().postDelayed(() -> onModelImported(model), 3000);
+        }
+        String testAsk = getIntent().getStringExtra("caturo_test_ask");
+        if (testAsk != null && !testAsk.isEmpty()) {
+            final String question = testAsk;
+            getWindow().getDecorView().postDelayed(() -> onAssistantAsk(question), 4500);
+        }
     }
 
     @Override
@@ -167,6 +190,9 @@ public class MainActivity extends NativeActivity {
         }
         if (requestCode == PhotoPicker.REQUEST_CAPTURE_PHOTO) {
             PhotoPicker.handleCapture(this, resultCode);
+        }
+        if (requestCode == ModelImporter.REQUEST_PICK_MODEL && resultCode == RESULT_OK && data != null) {
+            ModelImporter.handleResult(this, data.getData());
         }
         if (resultCode == RESULT_OK && data != null && (requestCode == FilePicker.REQUEST_PICK_CSV
                 || requestCode == FilePicker.REQUEST_PICK_BACKUP
