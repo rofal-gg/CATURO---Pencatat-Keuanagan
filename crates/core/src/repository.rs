@@ -6,6 +6,7 @@ use rusqlite::{Connection, OptionalExtension, Row, Statement, params};
 use crate::error::{Error, Result};
 use crate::migrations::{migrate, seed_categories, seed_wallet};
 use crate::models::*;
+use crate::notification::{NotificationDraft, NotificationEvent, ParsedNotification};
 
 pub struct Repository {
     conn: Connection,
@@ -43,12 +44,135 @@ impl Repository {
              DELETE FROM savings_goals;
              DELETE FROM wallets;
              DELETE FROM categories;
+             DELETE FROM notification_events;
+             DELETE FROM notification_drafts;
              DELETE FROM settings;
              DELETE FROM sqlite_sequence;",
         )?;
         seed_wallet(&tx)?;
         seed_categories(&tx)?;
         tx.commit()?;
+        Ok(())
+    }
+
+    pub fn notification_enabled(&self) -> Result<bool> {
+        Ok(self.get_setting("notif_enabled")?.as_deref() == Some("1"))
+    }
+
+    pub fn set_notification_enabled(&self, enabled: bool) -> Result<()> {
+        self.set_setting("notif_enabled", if enabled { "1" } else { "0" })
+    }
+
+    pub fn notification_packages(&self) -> Result<Vec<String>> {
+        let raw = self.get_setting("notif_packages")?.unwrap_or_default();
+        Ok(raw
+            .split(',')
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_string)
+            .collect())
+    }
+
+    pub fn set_notification_packages(&self, packages: &[String]) -> Result<()> {
+        let mut cleaned: Vec<&str> = packages
+            .iter()
+            .map(|value| value.trim())
+            .filter(|value| !value.is_empty())
+            .collect();
+        cleaned.sort_unstable();
+        cleaned.dedup();
+        self.set_setting("notif_packages", &cleaned.join(","))
+    }
+
+    pub fn insert_notification_event(
+        &self,
+        package: &str,
+        title: &str,
+        body: &str,
+        received_at: &str,
+    ) -> Result<i64> {
+        self.conn.execute(
+            "INSERT INTO notification_events (package, title, body, received_at)
+             VALUES (?1, ?2, ?3, ?4)",
+            params![package, title, body, received_at],
+        )?;
+        Ok(self.conn.last_insert_rowid())
+    }
+
+    pub fn drain_notification_events(&self) -> Result<Vec<NotificationEvent>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, package, title, body, received_at FROM notification_events ORDER BY id",
+        )?;
+        let events = stmt
+            .query_map([], |row| {
+                Ok(NotificationEvent {
+                    id: row.get(0)?,
+                    package: row.get(1)?,
+                    title: row.get(2)?,
+                    body: row.get(3)?,
+                    received_at: row.get(4)?,
+                })
+            })?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        drop(stmt);
+        self.conn.execute("DELETE FROM notification_events", [])?;
+        Ok(events)
+    }
+
+    pub fn insert_notification_draft(&self, draft: &ParsedNotification) -> Result<bool> {
+        let rows = self.conn.execute(
+            "INSERT OR IGNORE INTO notification_drafts
+             (package, title, body, amount, kind, note, category, occurred_on, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+            params![
+                draft.package,
+                draft.title,
+                draft.body,
+                draft.amount,
+                draft.kind.as_str(),
+                draft.note,
+                draft.category,
+                draft.occurred_on.to_string(),
+                draft.created_at,
+            ],
+        )?;
+        Ok(rows > 0)
+    }
+
+    pub fn list_notification_drafts(&self) -> Result<Vec<NotificationDraft>> {
+        let mut stmt = self.conn.prepare(
+            "SELECT id, package, title, body, amount, kind, note, category, occurred_on, created_at
+             FROM notification_drafts ORDER BY id DESC",
+        )?;
+        stmt.query_map([], |row| {
+            let kind: String = row.get(5)?;
+            let occurred_on: String = row.get(8)?;
+            Ok(NotificationDraft {
+                id: row.get(0)?,
+                package: row.get(1)?,
+                title: row.get(2)?,
+                body: row.get(3)?,
+                amount: row.get(4)?,
+                kind: Kind::parse(&kind).unwrap_or(Kind::Expense),
+                note: row.get(6)?,
+                category: row.get(7)?,
+                occurred_on: NaiveDate::parse_from_str(&occurred_on, "%Y-%m-%d")
+                    .unwrap_or_else(|_| Utc::now().date_naive()),
+                created_at: row.get(9)?,
+            })
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()
+        .map_err(Error::from)
+    }
+
+    pub fn delete_notification_draft(&self, id: i64) -> Result<()> {
+        self.conn
+            .execute("DELETE FROM notification_drafts WHERE id = ?1", params![id])?;
+        Ok(())
+    }
+
+    pub fn clear_notification_drafts(&self) -> Result<()> {
+        self.conn.execute("DELETE FROM notification_drafts", [])?;
         Ok(())
     }
 
@@ -649,6 +773,7 @@ fn now_string() -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::notification::parse_notification;
 
     fn repo() -> Repository {
         Repository::in_memory().unwrap()
@@ -1102,5 +1227,44 @@ mod tests {
         ));
         assert_eq!(repo.list_savings_goals().unwrap().len(), 1);
         assert_eq!(repo.list_savings_entries(goal_id).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn notification_listener_is_off_by_default_and_drafts_are_deduplicated() {
+        let repo = repo();
+        assert!(!repo.notification_enabled().unwrap());
+        assert!(repo.notification_packages().unwrap().is_empty());
+
+        let packages = vec!["id.bca".to_string(), "id.gopay".to_string()];
+        repo.set_notification_packages(&packages).unwrap();
+        repo.set_notification_enabled(true).unwrap();
+        assert!(repo.notification_enabled().unwrap());
+        assert_eq!(repo.notification_packages().unwrap(), packages);
+
+        repo.insert_notification_event("id.bca", "BCA", "Pembayaran Rp 25.000", "2026-12-22")
+            .unwrap();
+        let events = repo.drain_notification_events().unwrap();
+        assert_eq!(events.len(), 1);
+        assert!(repo.drain_notification_events().unwrap().is_empty());
+
+        let parsed = parse_notification(
+            "id.bca",
+            "BCA",
+            "Pembayaran Rp 25.000 ke Kopi Kenangan",
+            NaiveDate::from_ymd_opt(2026, 12, 22).unwrap(),
+            "2026-12-22",
+        )
+        .unwrap();
+        assert!(repo.insert_notification_draft(&parsed).unwrap());
+        assert!(!repo.insert_notification_draft(&parsed).unwrap());
+        let drafts = repo.list_notification_drafts().unwrap();
+        assert_eq!(drafts.len(), 1);
+        assert_eq!(drafts[0].amount, 25_000);
+        assert_eq!(drafts[0].kind, Kind::Expense);
+
+        repo.delete_notification_draft(drafts[0].id).unwrap();
+        assert!(repo.list_notification_drafts().unwrap().is_empty());
+        repo.set_notification_enabled(false).unwrap();
+        assert!(!repo.notification_enabled().unwrap());
     }
 }

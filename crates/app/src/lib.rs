@@ -43,6 +43,7 @@ mod data {
     };
     use caturo_core::csv::{CsvPreview, import_csv, preview_csv};
     use caturo_core::money::{format_rupiah, format_rupiah_compact, parse_amount};
+    use caturo_core::notification::parse_notification;
     use caturo_core::receipt::parse_receipt;
     use caturo_core::report::{
         build_report, export_csv, period_label, period_range, shifted_anchor,
@@ -58,8 +59,8 @@ mod data {
     use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
     use super::{
-        AssistantMessage, CalcResult, Choice, IconName, MainWindow, ManageItem, ReportCategory,
-        ReportPoint, TxRow,
+        AssistantMessage, CalcResult, Choice, IconName, MainWindow, ManageItem, NotifAppChoice,
+        NotifDraftRow, ReportCategory, ReportPoint, TxRow,
     };
 
     const MONTHS: [&str; 12] = [
@@ -94,6 +95,10 @@ mod data {
         llm_stop: Arc<AtomicBool>,
         pub(crate) voice_chat_target: Arc<AtomicBool>,
         assistant_model_path: Arc<Mutex<Option<String>>>,
+        notif_labels: Arc<Mutex<Vec<(String, String)>>>,
+        notif_packages: Arc<Mutex<Vec<String>>>,
+        notif_access_granted: Arc<AtomicBool>,
+        active_notif_draft_id: Arc<Mutex<i64>>,
     }
 
     impl Controller {
@@ -114,6 +119,10 @@ mod data {
                 llm_stop: Arc::new(AtomicBool::new(false)),
                 voice_chat_target: Arc::new(AtomicBool::new(false)),
                 assistant_model_path: Arc::new(Mutex::new(None)),
+                notif_labels: Arc::new(Mutex::new(Vec::new())),
+                notif_packages: Arc::new(Mutex::new(Vec::new())),
+                notif_access_granted: Arc::new(AtomicBool::new(false)),
+                active_notif_draft_id: Arc::new(Mutex::new(0)),
             }
         }
 
@@ -791,6 +800,7 @@ mod data {
 
         pub fn open_form(&self, window: &MainWindow) {
             *self.draft_source.lock().expect("draft source lock") = Source::Manual;
+            self.clear_active_notification_draft();
             self.close_form_modes(window);
             window.set_form_editing(false);
             window.set_form_edit_id(0);
@@ -1409,6 +1419,7 @@ mod data {
                 return;
             };
             *self.draft_source.lock().expect("draft source lock") = tx.source;
+            self.clear_active_notification_draft();
             let income = tx.kind == Kind::Income;
             let category_name = tx
                 .category_id
@@ -1537,7 +1548,9 @@ mod data {
                 Ok(()) => {
                     self.close_form_modes(window);
                     window.set_form_open(false);
+                    self.finish_active_notification_draft();
                     self.refresh(window);
+                    self.refresh_notifications(window);
                     notice(
                         window,
                         &format!(
@@ -1787,6 +1800,335 @@ mod data {
             self.refresh_security(window);
             window.set_settings_page(8);
             window.set_settings_open(true);
+        }
+
+        pub fn open_notifications(&self, window: &MainWindow) {
+            self.refresh_notifications(window);
+            window.set_settings_page(9);
+            window.set_settings_open(true);
+        }
+
+        pub fn set_notification_context(
+            &self,
+            window: &MainWindow,
+            labels: Vec<(String, String)>,
+            access_granted: bool,
+        ) {
+            *self.notif_labels.lock().expect("notif labels lock") = labels;
+            self.notif_access_granted
+                .store(access_granted, Ordering::Relaxed);
+            self.refresh_notifications(window);
+        }
+
+        pub fn notification_package_names(&self) -> Vec<String> {
+            let Ok(repo) = self.repo.lock() else {
+                return Vec::new();
+            };
+            let mut packages = repo.notification_packages().unwrap_or_default();
+            if let Ok(drafts) = repo.list_notification_drafts() {
+                packages.extend(drafts.into_iter().map(|draft| draft.package));
+            }
+            packages.sort();
+            packages.dedup();
+            packages
+        }
+
+        pub fn refresh_notifications(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let enabled = repo.notification_enabled().unwrap_or(false);
+            let selected = repo.notification_packages().unwrap_or_default();
+            let drafts = repo.list_notification_drafts().unwrap_or_default();
+            drop(repo);
+
+            let labels = self.notif_labels.lock().expect("notif labels lock").clone();
+            let label_for = |package: &str| -> String {
+                labels
+                    .iter()
+                    .find(|(_, candidate)| candidate == package)
+                    .map(|(name, _)| name.clone())
+                    .unwrap_or_else(|| package.to_string())
+            };
+
+            let mut all_packages: Vec<String> = labels
+                .iter()
+                .map(|(_, package)| package.clone())
+                .chain(selected.iter().cloned())
+                .chain(drafts.iter().map(|draft| draft.package.clone()))
+                .collect();
+            all_packages.sort();
+            all_packages.dedup();
+            let choices: Vec<NotifAppChoice> = all_packages
+                .iter()
+                .enumerate()
+                .map(|(index, package)| NotifAppChoice {
+                    id: index as i32,
+                    name: label_for(package).into(),
+                    detail: package.clone().into(),
+                    selected: selected.contains(package),
+                })
+                .collect();
+            *self.notif_packages.lock().expect("notif packages lock") = all_packages;
+
+            let selected_choices: Vec<Choice> = selected
+                .iter()
+                .enumerate()
+                .map(|(index, package)| Choice {
+                    id: index as i32,
+                    name: label_for(package).into(),
+                    detail: package.clone().into(),
+                })
+                .collect();
+
+            let today = Self::today();
+            let draft_rows: Vec<NotifDraftRow> = drafts
+                .into_iter()
+                .map(|draft| {
+                    let amount = format_rupiah(draft.amount);
+                    let name = label_for(&draft.package);
+                    let detail = if draft.note.is_empty() {
+                        format!(
+                            "{name} • {}",
+                            draft.body.chars().take(80).collect::<String>()
+                        )
+                    } else {
+                        format!("{name} • {} • {}", draft.note, draft.category)
+                    };
+                    let when = if draft.occurred_on == today {
+                        "Hari ini".to_string()
+                    } else {
+                        format!(
+                            "{:02}/{:02}/{}",
+                            draft.occurred_on.day(),
+                            draft.occurred_on.month(),
+                            draft.occurred_on.year()
+                        )
+                    };
+                    NotifDraftRow {
+                        id: draft.id as i32,
+                        label: format!(
+                            "{} {}",
+                            when,
+                            if draft.kind == Kind::Income {
+                                "Pemasukan"
+                            } else {
+                                "Pengeluaran"
+                            }
+                        )
+                        .into(),
+                        detail: detail.into(),
+                        amount: format!(
+                            "{}{amount}",
+                            if draft.kind == Kind::Income { "+" } else { "-" }
+                        )
+                        .into(),
+                        income: draft.kind == Kind::Income,
+                    }
+                })
+                .collect();
+
+            window.set_notif_enabled(enabled);
+            window.set_notif_access_granted(self.notif_access_granted.load(Ordering::Relaxed));
+            window.set_notif_selected_label(format!("{} aplikasi", selected_choices.len()).into());
+            window.set_notif_selected_choices(ModelRc::new(VecModel::from(selected_choices)));
+            window.set_notif_app_choices(ModelRc::new(VecModel::from(choices)));
+            window.set_notif_draft_count_label(format!("{} draf", draft_rows.len()).into());
+            window.set_notif_drafts(ModelRc::new(VecModel::from(draft_rows)));
+        }
+
+        pub fn process_notification_events(repo: &Repository) -> usize {
+            if !repo.notification_enabled().unwrap_or(false) {
+                let _ = repo.drain_notification_events();
+                return 0;
+            }
+            let selected = repo.notification_packages().unwrap_or_default();
+            let events = repo.drain_notification_events().unwrap_or_default();
+            let today = Self::today();
+            let mut created = 0;
+            for event in events {
+                if !selected.contains(&event.package) {
+                    continue;
+                }
+                if let Some(parsed) = parse_notification(
+                    &event.package,
+                    &event.title,
+                    &event.body,
+                    today,
+                    &event.received_at,
+                ) && repo.insert_notification_draft(&parsed).unwrap_or(false)
+                {
+                    created += 1;
+                }
+            }
+            created
+        }
+
+        pub fn drain_notification_events(&self, window: &MainWindow) {
+            if let Ok(repo) = self.repo.lock() {
+                Self::process_notification_events(&repo);
+            }
+            self.refresh_notifications(window);
+        }
+
+        pub fn toggle_notification_enabled(&self, window: &MainWindow) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let enabled = repo.notification_enabled().unwrap_or(false);
+            let result = repo.set_notification_enabled(!enabled);
+            drop(repo);
+            if result.is_ok() {
+                if enabled {
+                    self.clear_notification_drafts();
+                }
+                self.refresh_notifications(window);
+            }
+        }
+
+        pub fn clear_notification_drafts(&self) {
+            if let Ok(repo) = self.repo.lock() {
+                let _ = repo.clear_notification_drafts();
+            }
+        }
+
+        pub fn toggle_notification_package(&self, window: &MainWindow, index: i32) {
+            let packages = self
+                .notif_packages
+                .lock()
+                .expect("notif packages lock")
+                .clone();
+            let Some(package) = packages.get(index as usize) else {
+                return;
+            };
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut selected = repo.notification_packages().unwrap_or_default();
+            if let Some(position) = selected.iter().position(|item| item == package) {
+                selected.remove(position);
+            } else {
+                selected.push(package.clone());
+            }
+            let result = repo.set_notification_packages(&selected);
+            drop(repo);
+            if result.is_ok() {
+                self.refresh_notifications(window);
+            }
+        }
+
+        pub fn remove_notification_package(&self, window: &MainWindow, index: i32) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let mut selected = repo.notification_packages().unwrap_or_default();
+            if let Some(position) = usize::try_from(index).ok().and_then(|i| selected.get(i)) {
+                let package = position.clone();
+                selected.retain(|item| item != &package);
+                let result = repo.set_notification_packages(&selected);
+                drop(repo);
+                if result.is_ok() {
+                    self.refresh_notifications(window);
+                }
+            }
+        }
+
+        pub fn apply_notification_draft(
+            &self,
+            window: &MainWindow,
+            id: i32,
+            notice: fn(&MainWindow, &str),
+        ) {
+            let Ok(repo) = self.repo.lock() else {
+                return;
+            };
+            let draft = repo
+                .list_notification_drafts()
+                .ok()
+                .and_then(|list| list.into_iter().find(|item| item.id == id as i64));
+            drop(repo);
+            let Some(draft) = draft else {
+                return;
+            };
+            let income = draft.kind == Kind::Income;
+            window.set_form_is_income(income);
+            self.load_categories(window, income);
+            let mut category_id = -1;
+            for choice in window.get_categories().iter() {
+                if choice.name == SharedString::from(draft.category.as_str()) {
+                    category_id = choice.id;
+                    break;
+                }
+            }
+            window.set_form_category_id(category_id);
+            window.set_form_category_label(
+                if category_id >= 0 {
+                    draft.category.as_str()
+                } else {
+                    "Pilih kategori"
+                }
+                .into(),
+            );
+            let amount = format_amount_input(&draft.amount.to_string());
+            set_amount(window, &amount);
+            window.set_form_note(draft.note.into());
+            window.set_form_day(format!("{:02}", draft.occurred_on.day()).into());
+            window.set_form_month(format!("{:02}", draft.occurred_on.month()).into());
+            window.set_form_year(draft.occurred_on.year().to_string().into());
+            window.set_today_pressed(draft.occurred_on == Self::today());
+            *self.draft_source.lock().expect("draft source lock") = Source::Manual;
+            *self
+                .active_notif_draft_id
+                .lock()
+                .expect("active draft lock") = draft.id;
+            self.close_settings(window);
+            self.close_form_modes(window);
+            window.set_form_open(true);
+            notice(
+                window,
+                &format!("Draf dari notifikasi: {amount}. Periksa sebelum menyimpan."),
+            );
+        }
+
+        pub fn discard_notification_draft(&self, window: &MainWindow, id: i32) {
+            let result = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| repo.delete_notification_draft(id as i64).ok());
+            if result.is_some() {
+                let mut active = self
+                    .active_notif_draft_id
+                    .lock()
+                    .expect("active draft lock");
+                if *active == id as i64 {
+                    *active = 0;
+                }
+                drop(active);
+                self.refresh_notifications(window);
+            }
+        }
+
+        pub fn finish_active_notification_draft(&self) {
+            let draft_id = {
+                let mut active = self
+                    .active_notif_draft_id
+                    .lock()
+                    .expect("active draft lock");
+                std::mem::take(&mut *active)
+            };
+            if draft_id > 0
+                && let Ok(repo) = self.repo.lock()
+            {
+                let _ = repo.delete_notification_draft(draft_id);
+            }
+        }
+
+        pub fn clear_active_notification_draft(&self) {
+            *self
+                .active_notif_draft_id
+                .lock()
+                .expect("active draft lock") = 0;
         }
 
         pub fn open_pin_sheet(&self, window: &MainWindow, mode: i32) {
@@ -2039,6 +2381,7 @@ mod data {
                     self.refresh_manage(window);
                     self.refresh_report(window);
                     self.refresh_security(window);
+                    self.refresh_notifications(window);
                     self.check_pin_lock(window);
                     notice(window, "Cadangan berhasil dipulihkan");
                 }
@@ -2080,6 +2423,7 @@ mod data {
             self.refresh_manage(window);
             self.refresh_report(window);
             self.refresh_security(window);
+            self.refresh_notifications(window);
             notice(
                 window,
                 if result.is_some() {
@@ -3829,6 +4173,60 @@ mod data {
             assert!(!Controller::should_discard_hold(400));
             assert!(!Controller::should_discard_hold(1_200));
         }
+
+        #[test]
+        fn notification_events_become_drafts_only_for_selected_packages() {
+            let repo = Repository::in_memory().unwrap();
+            let controller = Controller::new(repo, String::new());
+            {
+                let repo = controller.repo.lock().unwrap();
+                repo.set_notification_packages(&["id.bca".to_string()])
+                    .unwrap();
+                repo.insert_notification_event(
+                    "id.bca",
+                    "BCA",
+                    "Pembayaran QRIS Rp 25.000 ke Kopi Kenangan",
+                    "2026-12-22 10:00:00",
+                )
+                .unwrap();
+                repo.insert_notification_event(
+                    "id.promo",
+                    "Promo",
+                    "Pembayaran Rp 99.000 ke Toko",
+                    "2026-12-22 10:01:00",
+                )
+                .unwrap();
+            }
+            // Nonaktif secara default: peristiwa dibuang tanpa membuat draf.
+            {
+                let repo = controller.repo.lock().unwrap();
+                assert!(!repo.notification_enabled().unwrap());
+                assert_eq!(Controller::process_notification_events(&repo), 0);
+                assert!(repo.list_notification_drafts().unwrap().is_empty());
+                repo.set_notification_enabled(true).unwrap();
+                repo.insert_notification_event(
+                    "id.bca",
+                    "BCA",
+                    "Pembayaran QRIS Rp 25.000 ke Kopi Kenangan",
+                    "2026-12-22 10:02:00",
+                )
+                .unwrap();
+                repo.insert_notification_event(
+                    "id.promo",
+                    "Promo",
+                    "Pembayaran Rp 99.000 ke Toko",
+                    "2026-12-22 10:03:00",
+                )
+                .unwrap();
+                assert_eq!(Controller::process_notification_events(&repo), 1);
+                let drafts = repo.list_notification_drafts().unwrap();
+                assert_eq!(drafts.len(), 1);
+                assert_eq!(drafts[0].package, "id.bca");
+                assert_eq!(drafts[0].amount, 25_000);
+                assert_eq!(drafts[0].kind, Kind::Expense);
+                assert_eq!(drafts[0].category, "Makan & Minum");
+            }
+        }
     }
 }
 
@@ -3955,6 +4353,58 @@ mod android_ui {
             let text = unsafe { jni::objects::JString::from_raw(object.as_raw()) };
             let value = env.get_string(&text)?;
             Ok::<String, jni::errors::Error>(value.to_string_lossy().into_owned())
+        })();
+        std::mem::forget(activity);
+        result.ok()
+    }
+
+    fn java_static_string_array(app: &slint::android::AndroidApp, method: &str) -> Vec<String> {
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok();
+        let Some(vm) = vm else {
+            return Vec::new();
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return Vec::new();
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let value = env.call_static_method(class, method, "()[Ljava/lang/String;", &[])?;
+            let array = unsafe { jni::objects::JObjectArray::from_raw(value.l()?.as_raw()) };
+            let mut items = Vec::new();
+            for index in 0..env.get_array_length(&array)? {
+                let item = env.get_object_array_element(&array, index)?;
+                let text = unsafe { jni::objects::JString::from_raw(item.as_raw()) };
+                items.push(env.get_string(&text)?.to_string_lossy().into_owned());
+            }
+            Ok::<Vec<String>, jni::errors::Error>(items)
+        })();
+        std::mem::forget(activity);
+        result.unwrap_or_default()
+    }
+
+    fn java_static_string_arg(
+        app: &slint::android::AndroidApp,
+        method: &str,
+        argument: &str,
+    ) -> Option<String> {
+        let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
+        let mut env = vm.attach_current_thread().ok()?;
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            let text = env.new_string(argument)?;
+            let value = env.call_static_method(
+                class,
+                method,
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[jni::objects::JValue::Object(&text)],
+            )?;
+            let object = value.l()?;
+            let text = unsafe { jni::objects::JString::from_raw(object.as_raw()) };
+            Ok::<String, jni::errors::Error>(env.get_string(&text)?.to_string_lossy().into_owned())
         })();
         std::mem::forget(activity);
         result.ok()
@@ -4276,6 +4726,30 @@ mod android_ui {
         result.unwrap_or(0)
     }
 
+    fn load_notification_context(
+        app: &slint::android::AndroidApp,
+        controller: &data::Controller,
+        window: &MainWindow,
+    ) {
+        let mut labels: Vec<(String, String)> = java_static_string_array(app, "installedPackages")
+            .into_iter()
+            .filter_map(|entry| {
+                let (name, package) = entry.split_once('|')?;
+                Some((name.trim().to_string(), package.trim().to_string()))
+            })
+            .collect();
+        let known: Vec<String> = labels.iter().map(|(_, package)| package.clone()).collect();
+        for package in controller.notification_package_names() {
+            if !known.contains(&package) {
+                let name = java_static_string_arg(app, "appLabel", &package)
+                    .unwrap_or_else(|| package.clone());
+                labels.push((name, package));
+            }
+        }
+        let granted = java_static_bool(app, "notificationAccessGranted").unwrap_or(false);
+        controller.set_notification_context(window, labels, granted);
+    }
+
     fn available_bytes(app: &slint::android::AndroidApp) -> i64 {
         java_static_long(app, "availableBytes")
     }
@@ -4293,6 +4767,19 @@ mod android_ui {
         dispatch(move |window, controller| {
             window.set_active_tab(1);
             controller.send_assistant(window, &value, show_notice);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onNotificationDraftReady(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+    ) {
+        dispatch(move |window, controller| {
+            controller.drain_notification_events(window);
+            if let Some(app) = APP.get() {
+                load_notification_context(app, controller, window);
+            }
         });
     }
 
@@ -4357,6 +4844,8 @@ mod android_ui {
         Controller::set_report_date(&window, 1, today);
         Controller::set_report_date(&window, 2, today);
         controller.refresh(&window);
+        controller.drain_notification_events(&window);
+        load_notification_context(&app, &controller, &window);
         controller.refresh_assistant_model(&window, available_bytes(&app));
         window.set_assistant_messages(ModelRc::new(VecModel::from(vec![
             AssistantMessage {
@@ -4622,18 +5111,22 @@ mod android_ui {
         window.on_save_transaction({
             let window_weak = window.as_weak();
             let controller = controller.clone();
+            let widget_app = app.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     controller.save(&window, &notice);
+                    java_static_void(&widget_app, "refreshWidget");
                 }
             }
         });
         window.on_delete_transaction({
             let window_weak = window.as_weak();
             let controller = controller.clone();
+            let widget_app = app.clone();
             move |id| {
                 if let Some(window) = window_weak.upgrade() {
                     controller.delete(&window, id, &notice);
+                    java_static_void(&widget_app, "refreshWidget");
                 }
             }
         });
@@ -5034,6 +5527,84 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     window.set_assistant_import_open(false);
+                }
+            }
+        });
+
+        window.on_open_notifications({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_notifications(&window);
+                }
+            }
+        });
+        window.on_notif_toggle({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.toggle_notification_enabled(&window);
+                }
+            }
+        });
+        window.on_notif_open_settings({
+            let app = app.clone();
+            move || java_static_void(&app, "openNotificationSettings")
+        });
+        window.on_notif_open_app_picker({
+            let window_weak = window.as_weak();
+            let app = app.clone();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    load_notification_context(&app, &controller, &window);
+                    window.set_notif_app_sheet_open(true);
+                }
+            }
+        });
+        window.on_notif_toggle_app({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |index| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.toggle_notification_package(&window, index);
+                }
+            }
+        });
+        window.on_notif_remove_app({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |index| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.remove_notification_package(&window, index);
+                }
+            }
+        });
+        window.on_notif_use_draft({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.apply_notification_draft(&window, id, show_notice);
+                }
+            }
+        });
+        window.on_notif_discard_draft({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.discard_notification_draft(&window, id);
+                }
+            }
+        });
+        window.on_notif_close_app_picker({
+            let window_weak = window.as_weak();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    window.set_notif_app_sheet_open(false);
                 }
             }
         });

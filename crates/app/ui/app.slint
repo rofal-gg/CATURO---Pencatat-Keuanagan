@@ -7,6 +7,138 @@ import {
     ReportPoint, SectionHeading, TxRow, TxRowView,
 } from "components.slint";
 
+export struct NotifAppChoice {
+    id: int,
+    name: string,
+    detail: string,
+    selected: bool,
+}
+
+export struct NotifDraftRow {
+    id: int,
+    label: string,
+    detail: string,
+    amount: string,
+    income: bool,
+}
+
+component SwitchRow inherits Rectangle {
+    in property <float> scale: 1;
+    in property <string> title;
+    in property <string> subtitle: "";
+    in property <bool> checked: false;
+    callback toggled();
+
+    height: 76px * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    HorizontalLayout {
+        cross-axis-alignment: center;
+        spacing: 12px * root.scale;
+        padding-left: 14px * root.scale;
+        padding-right: 14px * root.scale;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            spacing: 2px * root.scale;
+            Text {
+                text: root.title;
+                font-size: 15px * root.scale;
+                font-weight: 600;
+                color: Theme.text;
+                overflow: elide;
+            }
+            if root.subtitle != "" : Text {
+                text: root.subtitle;
+                font-size: 12px * root.scale;
+                color: Theme.muted;
+                overflow: elide;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 44px * root.scale;
+            height: 26px * root.scale;
+            border-radius: 13px * root.scale;
+            background: root.checked ? Theme.primary : #d5dce4;
+            Rectangle {
+                x: root.checked ? 22px * root.scale : 3px * root.scale;
+                y: 3px * root.scale;
+                width: 20px * root.scale;
+                height: 20px * root.scale;
+                border-radius: 10px * root.scale;
+                background: Theme.card;
+            }
+        }
+    }
+    TouchArea {
+        clicked => { root.toggled(); }
+    }
+}
+
+component NotifDraftCard inherits Rectangle {
+    in property <float> scale: 1;
+    in property <NotifDraftRow> draft-row;
+    callback use();
+    callback discard();
+
+    height: 146px * root.scale;
+    background: Theme.card;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: Theme.control-radius * root.scale;
+    VerticalLayout {
+        spacing: 6px * root.scale;
+        padding: 12px * root.scale;
+        HorizontalLayout {
+            cross-axis-alignment: center;
+            spacing: 8px * root.scale;
+            Text {
+                text: root.draft-row.label;
+                font-size: 15px * root.scale;
+                font-weight: 700;
+                color: Theme.text;
+                horizontal-stretch: 1;
+                overflow: elide;
+            }
+            Text {
+                text: root.draft-row.amount;
+                font-size: 15px * root.scale;
+                font-weight: 700;
+                color: root.draft-row.income ? Theme.primary-dark : Theme.orange-ink;
+                horizontal-stretch: 0;
+                wrap: no-wrap;
+            }
+        }
+        Text {
+            text: root.draft-row.detail;
+            font-size: 12px * root.scale;
+            color: Theme.muted;
+            overflow: elide;
+            wrap: no-wrap;
+        }
+        HorizontalLayout {
+            spacing: 8px * root.scale;
+            Button {
+                horizontal-stretch: 1;
+                scale: 0.85 * root.scale;
+                text: "Gunakan";
+                clicked => { root.use(); }
+            }
+            Button {
+                horizontal-stretch: 1;
+                scale: 0.85 * root.scale;
+                tone: ButtonTone.ghost;
+                text: "Abaikan";
+                clicked => { root.discard(); }
+            }
+        }
+    }
+}
+
 component QuickAction inherits Rectangle {
     in property <string> label;
     in property <IconName> name;
@@ -1652,6 +1784,17 @@ export component MainWindow inherits Window {
     in-out property <[Choice]> manage-picker-choices: [];
     in-out property <int> manage-picker-target: 0;
 
+    in-out property <bool> notif-enabled: false;
+    in-out property <bool> notif-access-granted: false;
+    in-out property <string> notif-selected-label: "0 aplikasi";
+    in-out property <[NotifAppChoice]> notif-app-choices: [];
+    in-out property <[Choice]> notif-selected-choices: [];
+    in-out property <bool> notif-app-sheet-open: false;
+    in-out property <[NotifDraftRow]> notif-drafts: [];
+    in-out property <string> notif-draft-count-label: "0 draf";
+    out property <length> notif-app-sheet-height: min(root.height * 0.86,
+        (132px + root.notif-app-choices.length * 70px) * root.scale + root.bottom-inset);
+
     in-out property <string> security-pin-label: "Nonaktif";
     in-out property <string> security-biometric-label: "Nonaktif";
     in-out property <bool> biometric-available: false;
@@ -1745,6 +1888,15 @@ export component MainWindow inherits Window {
     callback assistant-voice-press();
     callback assistant-voice-release();
     callback assistant-voice-cancel();
+    callback open-notifications();
+    callback notif-toggle();
+    callback notif-open-settings();
+    callback notif-open-app-picker();
+    callback notif-toggle-app(int);
+    callback notif-remove-app(int);
+    callback notif-use-draft(int);
+    callback notif-discard-draft(int);
+    callback notif-close-app-picker();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -1783,7 +1935,8 @@ export component MainWindow inherits Window {
         root.settings-page == 4 ? "Kelola Kategori" :
         root.settings-page == 5 ? "Kelola Anggaran" :
         root.settings-page == 6 ? "Target Tabungan" :
-        root.settings-page == 8 ? "Keamanan & Privasi" : "Transaksi Rutin";
+        root.settings-page == 8 ? "Keamanan & Privasi" :
+        root.settings-page == 9 ? "Draf dari Notifikasi" : "Transaksi Rutin";
     out property <string> settings-eyebrow: root.settings-page == 1 ? "CATURO" : "PENGATURAN";
     out property <length> manage-sheet-height: min(root.height * 0.92, 780px * root.scale + root.bottom-inset);
     out property <bool> manage-is-form: root.manage-kind == 1 || root.manage-kind == 5 ||
@@ -1867,6 +2020,9 @@ export component MainWindow inherits Window {
     changed assistant-import-open => {
         if (!root.assistant-import-open) { back-scope.focus(); }
     }
+    changed notif-app-sheet-open => {
+        if (!root.notif-app-sheet-open) { back-scope.focus(); }
+    }
     changed pin-lock-seconds => {
         if (root.pin-lock-seconds > 0) { pin-timer.running = true; }
     }
@@ -1906,7 +2062,9 @@ export component MainWindow inherits Window {
                 } else {
                     root.back-guard = true;
                     back-timer.running = true;
-                    if (root.voice-stage != 0) {
+                    if (root.notif-app-sheet-open) {
+                        root.notif-close-app-picker();
+                    } else if (root.voice-stage != 0) {
                         root.voice-manual();
                     } else if (root.scan-active) {
                         root.scan-manual();
@@ -1923,7 +2081,7 @@ export component MainWindow inherits Window {
                     } else if (root.settings-open && root.settings-page == 2) {
                         root.manage-savings-filter = 0;
                         root.settings-page = 1;
-                    } else if (root.settings-open && root.settings-page == 8) {
+                    } else if (root.settings-open && (root.settings-page == 8 || root.settings-page == 9)) {
                         root.settings-page = 1;
                     } else if (root.settings-open && root.settings-page > 2) {
                         root.manage-savings-filter = 0;
@@ -4519,6 +4677,13 @@ export component MainWindow inherits Window {
                         }
                         SettingsItem {
                             scale: root.scale;
+                            icon: IconName.bell;
+                            title: "Draf dari Notifikasi";
+                            subtitle: root.notif-enabled ? "Aktif · " + root.notif-selected-label : "Nonaktif · pilih aplikasi bank / e-wallet";
+                            clicked => { root.open-notifications(); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
                             icon: IconName.check;
                             title: "Keamanan & Privasi";
                             subtitle: "PIN, biometrik, cadangan, dan data lokal";
@@ -4860,6 +5025,67 @@ export component MainWindow inherits Window {
                                     secondary(id) => { root.open-manage-sheet(14, id); }
                                 }
                             }
+                        }
+                    }
+
+                    if root.settings-page == 9 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Text {
+                            text: "Hanya notifikasi dari aplikasi yang kamu pilih yang dibaca. Draf dibuat untuk dikonfirmasi, tidak langsung disimpan, dan diproses sepenuhnya di perangkat ini.";
+                            font-size: 14px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.bell;
+                            title: "Akses Notifikasi Sistem";
+                            subtitle: root.notif-access-granted ? "Diizinkan" : "Belum diizinkan — ketuk untuk membuka pengaturan Android";
+                            clicked => { root.notif-open-settings(); }
+                        }
+                        SwitchRow {
+                            scale: root.scale;
+                            title: "Buat draf dari notifikasi";
+                            subtitle: root.notif-enabled ? "Aktif" : "Nonaktif secara default";
+                            checked: root.notif-enabled;
+                            toggled => { root.notif-toggle(); }
+                        }
+                        Text {
+                            text: "Aplikasi dipilih · " + root.notif-selected-label;
+                            font-size: 16px * root.scale;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        for selected in root.notif-selected-choices : ChoiceRow {
+                            scale: root.scale;
+                            name: IconName.shield;
+                            title: selected.name;
+                            detail: selected.detail;
+                            trailing: "Hapus";
+                            clicked => { root.notif-remove-app(selected.id); }
+                        }
+                        Button {
+                            scale: root.scale;
+                            text: "Pilih Aplikasi Bank / E-Wallet";
+                            clicked => { root.notif-open-app-picker(); }
+                        }
+                        Text {
+                            text: "Draf menunggu konfirmasi · " + root.notif-draft-count-label;
+                            font-size: 16px * root.scale;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        if root.notif-drafts.length == 0 : EmptyState {
+                            scale: root.scale;
+                            name: IconName.bell;
+                            title: "Belum ada draf";
+                            description: "Draf dari notifikasi aplikasi pilihanmu akan muncul di sini.";
+                        }
+                        for draft in root.notif-drafts : NotifDraftCard {
+                            scale: root.scale;
+                            draft-row: draft;
+                            use => { root.notif-use-draft(draft.id); }
+                            discard => { root.notif-discard-draft(draft.id); }
                         }
                     }
 
@@ -5854,6 +6080,94 @@ export component MainWindow inherits Window {
                         color: Theme.muted;
                         horizontal-alignment: center;
                         wrap: word-wrap;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.notif-app-sheet-open : Rectangle {
+        background: #1f293761;
+        TouchArea {
+            clicked => { root.notif-close-app-picker(); }
+        }
+    }
+    if root.notif-app-sheet-open : Rectangle {
+        y: root.height - root.notif-app-sheet-height;
+        height: root.notif-app-sheet-height;
+        background: Theme.card;
+        border-top-left-radius: Theme.card-radius * root.scale;
+        border-top-right-radius: Theme.card-radius * root.scale;
+        drop-shadow-offset-y: -8px * root.scale;
+        drop-shadow-blur: 24px * root.scale;
+        drop-shadow-color: #1f293714;
+        VerticalLayout {
+            padding-left: 16px * root.scale;
+            padding-right: 16px * root.scale;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            spacing: 12px * root.scale;
+            Rectangle {
+                height: 16px * root.scale;
+                Rectangle {
+                    x: (parent.width - 40px * root.scale) / 2;
+                    y: 6px * root.scale;
+                    width: 40px * root.scale;
+                    height: 4px * root.scale;
+                    border-radius: 2px * root.scale;
+                    background: #d5dce4;
+                }
+            }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                height: 44px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text {
+                        text: "Pilih Aplikasi";
+                        font-size: 18px * root.scale;
+                        font-weight: 700;
+                        color: Theme.text;
+                    }
+                    Text {
+                        text: "Notifikasi dari aplikasi ini boleh dijadikan draf";
+                        font-size: 12px * root.scale;
+                        color: Theme.muted;
+                    }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 36px * root.scale;
+                    height: 36px * root.scale;
+                    border-radius: 10px * root.scale;
+                    background: Theme.field;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            cross-axis-alignment: center;
+                            alignment: center;
+                            Icon { name: IconName.close; size: 18px * root.scale; tint: Theme.muted; }
+                        }
+                    }
+                    TouchArea {
+                        clicked => { root.notif-close-app-picker(); }
+                    }
+                }
+            }
+            Flickable {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: start;
+                    spacing: 8px * root.scale;
+                    for app in root.notif-app-choices : ChoiceRow {
+                        scale: root.scale;
+                        name: IconName.shield;
+                        title: app.name;
+                        detail: app.detail;
+                        trailing: app.selected ? "Dipilih" : "Tambah";
+                        tint: app.selected ? Theme.primary-dark : Theme.icon-muted;
+                        tint-background: app.selected ? Theme.primary-soft : Theme.subtle;
+                        clicked => { root.notif-toggle-app(app.id); }
                     }
                 }
             }

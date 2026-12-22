@@ -8,6 +8,7 @@ pub mod error;
 pub mod migrations;
 pub mod models;
 pub mod money;
+pub mod notification;
 pub mod pin;
 pub mod receipt;
 pub mod recurring;
@@ -25,5 +26,8 @@ pub use calculator::{
 pub use error::{Error, Result};
 pub use migrations::{SCHEMA_VERSION, migrate, seed_categories, seed_wallet};
 pub use models::*;
+pub use notification::{
+    NotificationDraft, NotificationEvent, ParsedNotification, parse_notification,
+};
 pub use report::{Report, ReportFilter, export_csv, period_label, period_range, shifted_anchor};
 pub use repository::Repository;

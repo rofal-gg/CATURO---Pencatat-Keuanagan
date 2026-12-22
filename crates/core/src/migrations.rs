@@ -1,6 +1,6 @@
 use rusqlite::{Connection, Result, params};
 
-pub const SCHEMA_VERSION: i32 = 2;
+pub const SCHEMA_VERSION: i32 = 3;
 
 pub const DEFAULT_WALLET_NAME: &str = "Dompet Utama";
 pub const EXPENSE_CATEGORY_NAMES: [&str; 6] = [
@@ -105,6 +105,30 @@ CREATE TABLE settings (
 );
 ";
 
+const MIGRATION_3: &str = "
+CREATE TABLE notification_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    package TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    received_at TEXT NOT NULL
+);
+
+CREATE TABLE notification_drafts (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    package TEXT NOT NULL,
+    title TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    amount INTEGER NOT NULL CHECK (amount > 0),
+    kind TEXT NOT NULL CHECK (kind IN ('income', 'expense')),
+    note TEXT NOT NULL DEFAULT '',
+    category TEXT NOT NULL DEFAULT '',
+    occurred_on TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(package, body)
+);
+";
+
 pub fn migrate(conn: &mut Connection) -> Result<()> {
     conn.pragma_update(None, "foreign_keys", "ON")?;
     let version: i32 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -121,6 +145,13 @@ pub fn migrate(conn: &mut Connection) -> Result<()> {
         seed_wallet(&tx)?;
         seed_categories(&tx)?;
         tx.pragma_update(None, "user_version", 2)?;
+        tx.commit()?;
+    }
+
+    if version < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_3)?;
+        tx.pragma_update(None, "user_version", 3)?;
         tx.commit()?;
     }
 

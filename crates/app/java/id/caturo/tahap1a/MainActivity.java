@@ -2,10 +2,15 @@ package id.caturo.tahap1a;
 
 import android.app.NativeActivity;
 import android.content.Intent;
+import android.content.pm.ApplicationInfo;
+import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.os.Bundle;
+import android.provider.Settings;
 import java.text.SimpleDateFormat;
+import java.util.ArrayList;
 import java.util.Date;
+import java.util.List;
 import java.util.Locale;
 
 public class MainActivity extends NativeActivity {
@@ -46,6 +51,79 @@ public class MainActivity extends NativeActivity {
     public native void onModelImported(String path);
 
     public native void onAssistantAsk(String question);
+
+    public native void onNotificationDraftReady();
+
+    public static String notificationListenerComponent() {
+        return "id.caturo.tahap1a/id.caturo.tahap1a.NotificationReaderService";
+    }
+
+    public static boolean notificationAccessGranted() {
+        if (instance == null) {
+            return false;
+        }
+        String enabled = Settings.Secure.getString(
+                instance.getContentResolver(), "enabled_notification_listeners");
+        if (enabled == null) {
+            return false;
+        }
+        for (String item : enabled.split(":")) {
+            if (notificationListenerComponent().equals(item.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public static void openNotificationSettings() {
+        if (instance == null) {
+            return;
+        }
+        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        instance.startActivity(intent);
+    }
+
+    public static void onNotificationPosted() {
+        if (instance != null) {
+            instance.onNotificationDraftReady();
+        }
+    }
+
+    public static String[] installedPackages() {
+        if (instance == null) {
+            return new String[0];
+        }
+        PackageManager pm = instance.getPackageManager();
+        List<String> result = new ArrayList<>();
+        for (PackageInfo info : pm.getInstalledPackages(0)) {
+            if (info.packageName == null) {
+                continue;
+            }
+            CharSequence label = info.applicationInfo == null
+                    ? null : info.applicationInfo.loadLabel(pm);
+            String name = label == null ? info.packageName : label.toString();
+            result.add(name.replace("|", " ") + "|" + info.packageName);
+        }
+        return result.toArray(new String[0]);
+    }
+
+    public static String appLabel(String pkg) {
+        if (instance == null || pkg == null) {
+            return pkg == null ? "" : pkg;
+        }
+        try {
+            ApplicationInfo info = instance.getPackageManager().getApplicationInfo(pkg, 0);
+            CharSequence label = info.loadLabel(instance.getPackageManager());
+            return label == null ? pkg : label.toString();
+        } catch (Exception error) {
+            return pkg;
+        }
+    }
+
+    public static void refreshWidget() {
+        CashflowWidget.refresh(instance);
+    }
 
     public static void pickPhoto() {
         PhotoPicker.pickPhoto();
@@ -179,6 +257,17 @@ public class MainActivity extends NativeActivity {
         if (testAsk != null && !testAsk.isEmpty()) {
             final String question = testAsk;
             getWindow().getDecorView().postDelayed(() -> onAssistantAsk(question), 4500);
+        }
+        String testNotif = getIntent().getStringExtra("caturo_test_notification");
+        if (testNotif != null && !testNotif.isEmpty()) {
+            final String payload = testNotif;
+            getWindow().getDecorView().postDelayed(() -> {
+                String[] parts = payload.split("\\|", 3);
+                if (parts.length == 3
+                        && NotificationReaderService.forward(getFilesDir(), parts[0], parts[1], parts[2])) {
+                    onNotificationPosted();
+                }
+            }, 4500);
         }
     }
 

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">Arus Kas Hari Ini</string>
+    <string name="widget_income_label">Pemasukan</string>
+    <string name="widget_expense_label">Pengeluaran</string>
+    <string name="widget_net_label">Selisih</string>
+</resources>
