@@ -4,7 +4,7 @@
 1. Kerjakan SATU tahap per permintaan. Berhenti setelah tahap selesai dan tunggu perintah.
 2. Sebelum menulis kode, muat skill yang disebut di prompt tahap.
 3. Jangan mengarang API, nama crate, versi, atau opsi konfigurasi. Baca docs.rs, README, atau source di ~/.cargo/registry. Tambah dependensi dengan `cargo add`, lalu commit Cargo.lock.
-4. Dilarang menambahkan izin INTERNET, analytics, iklan, atau layanan cloud. Semua pemrosesan terjadi di HP.
+4. Izin INTERNET hanya diperbolehkan untuk mengunduh berkas model AI dari GitHub Release resmi proyek ini lewat tombol di aplikasi. Dilarang analytics, iklan, layanan cloud, dan pengiriman data pengguna keluar HP. Semua pemrosesan terjadi di HP.
 5. Bahasa UI: Indonesia. Bahasa identifier kode: Inggris.
 6. Uang disimpan sebagai i64 dalam Rupiah. Dilarang memakai f32 atau f64 untuk saldo dan transaksi.
 7. Dilarang membuat tombol palsu. Fitur yang belum ada harus disembunyikan atau diberi label "Segera hadir".

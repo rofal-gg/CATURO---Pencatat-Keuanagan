@@ -95,6 +95,7 @@ mod data {
         llm_stop: Arc<AtomicBool>,
         pub(crate) voice_chat_target: Arc<AtomicBool>,
         assistant_model_path: Arc<Mutex<Option<String>>>,
+        model_download_running: Arc<AtomicBool>,
         notif_labels: Arc<Mutex<Vec<(String, String)>>>,
         notif_packages: Arc<Mutex<Vec<String>>>,
         notif_access_granted: Arc<AtomicBool>,
@@ -119,6 +120,7 @@ mod data {
                 llm_stop: Arc::new(AtomicBool::new(false)),
                 voice_chat_target: Arc::new(AtomicBool::new(false)),
                 assistant_model_path: Arc::new(Mutex::new(None)),
+                model_download_running: Arc::new(AtomicBool::new(false)),
                 notif_labels: Arc::new(Mutex::new(Vec::new())),
                 notif_packages: Arc::new(Mutex::new(Vec::new())),
                 notif_access_granted: Arc::new(AtomicBool::new(false)),
@@ -1101,7 +1103,7 @@ mod data {
                 .map(|meta| meta.len() / (1024 * 1024));
             let detail = match size_mb {
                 Some(mb) => format!("File GGUF terverifikasi · {mb} MB · tersimpan di perangkat"),
-                None => "Pilih file GGUF untuk mengaktifkan tanya jawab offline.".to_string(),
+                None => "Unduh Model Asisten untuk mengaktifkan tanya jawab offline.".to_string(),
             };
             window.set_assistant_model_ready(ready);
             window.set_assistant_model_status(status.into());
@@ -1111,48 +1113,110 @@ mod data {
             );
         }
 
-        pub fn handle_model_import(
-            &self,
-            window: &MainWindow,
-            value: &str,
-            available_bytes: i64,
-            notice: fn(&MainWindow, &str),
-        ) {
-            if let Some(reason) = value.strip_prefix("ERROR: ") {
-                notice(window, &format!("Gagal mengimpor model: {reason}"));
-                return;
-            }
-            if !Self::valid_gguf(value) {
-                notice(window, "Gagal mengimpor model: file bukan GGUF");
-                return;
-            }
-            if let Ok(repo) = self.repo.lock() {
-                let _ = repo.set_setting("assistant_model_path", value);
-            }
-            self.refresh_assistant_model(window, available_bytes);
-            window.set_assistant_import_open(false);
-            notice(window, "Model GGUF siap digunakan");
+        pub fn ocr_models_ready(&self) -> bool {
+            let dir = Path::new(&self.files_dir).join("ocr");
+            ["det.onnx", "rec.onnx", "rec_dict.txt", "libonnxruntime.so"]
+                .iter()
+                .all(|name| {
+                    dir.join(name)
+                        .metadata()
+                        .map(|meta| meta.is_file() && meta.len() > 0)
+                        .unwrap_or(false)
+                })
         }
 
-        pub fn delete_assistant_model(
+        pub fn stt_model_ready(&self) -> bool {
+            let dir = Path::new(&self.files_dir).join("stt/model");
+            fs::read_dir(dir)
+                .map(|entries| {
+                    entries.flatten().any(|entry| {
+                        let name = entry.file_name().to_string_lossy().into_owned();
+                        name.starts_with("ggml-")
+                            && name.ends_with(".bin")
+                            && entry
+                                .path()
+                                .metadata()
+                                .map(|meta| meta.is_file() && meta.len() > 0)
+                                .unwrap_or(false)
+                    })
+                })
+                .unwrap_or(false)
+        }
+
+        pub fn refresh_model_statuses(&self, window: &MainWindow, available_bytes: i64) {
+            self.refresh_assistant_model(window, available_bytes);
+            window.set_ocr_model_ready(self.ocr_models_ready());
+            window.set_stt_model_ready(self.stt_model_ready());
+        }
+
+        pub fn begin_model_download(
             &self,
             window: &MainWindow,
+            kind: i32,
+            notice: fn(&MainWindow, &str),
+        ) -> bool {
+            if self.model_download_running.swap(true, Ordering::SeqCst) {
+                notice(window, "Unduh model sedang berjalan");
+                return false;
+            }
+            match kind {
+                0 => {
+                    window.set_llm_download_percent(0);
+                    window.set_assistant_model_status("Mengunduh Model Asisten… 0%".into());
+                }
+                1 => window.set_ocr_download_percent(0),
+                2 => window.set_stt_download_percent(0),
+                _ => {
+                    self.model_download_running.store(false, Ordering::SeqCst);
+                    return false;
+                }
+            }
+            true
+        }
+
+        pub fn model_download_progress(&self, window: &MainWindow, kind: i32, percent: i32) {
+            let clamped = percent.clamp(0, 100);
+            match kind {
+                0 => {
+                    window.set_llm_download_percent(clamped);
+                    window.set_assistant_model_status(
+                        format!("Mengunduh Model Asisten… {clamped}%").into(),
+                    );
+                }
+                1 => window.set_ocr_download_percent(clamped),
+                2 => window.set_stt_download_percent(clamped),
+                _ => {}
+            }
+        }
+
+        pub fn model_download_finished(
+            &self,
+            window: &MainWindow,
+            kind: i32,
+            ok: bool,
+            message: &str,
             available_bytes: i64,
             notice: fn(&MainWindow, &str),
         ) {
-            let path = self
-                .assistant_model_path
-                .lock()
-                .expect("model path lock")
-                .clone();
-            if let Some(path) = path {
-                let _ = fs::remove_file(&path);
+            match kind {
+                0 => window.set_llm_download_percent(-1),
+                1 => window.set_ocr_download_percent(-1),
+                2 => window.set_stt_download_percent(-1),
+                _ => {}
             }
-            if let Ok(repo) = self.repo.lock() {
-                let _ = repo.set_setting("assistant_model_path", "");
+            self.model_download_running.store(false, Ordering::SeqCst);
+            self.refresh_model_statuses(window, available_bytes);
+            if ok {
+                let text = match kind {
+                    0 => "Model Asisten siap digunakan",
+                    1 => "Model OCR siap digunakan",
+                    2 => "Model Suara siap digunakan",
+                    _ => "Model siap digunakan",
+                };
+                notice(window, text);
+            } else {
+                notice(window, &format!("Gagal mengunduh model: {message}"));
             }
-            self.refresh_assistant_model(window, available_bytes);
-            notice(window, "Model dihapus dari perangkat");
         }
 
         pub fn apply_chat_voice(
@@ -1195,8 +1259,8 @@ mod data {
                 .expect("model path lock")
                 .clone();
             let Some(model_path) = model_path.filter(|path| Self::valid_gguf(path)) else {
-                window.set_assistant_import_open(true);
-                notice(window, "Impor model GGUF terlebih dahulu");
+                window.set_active_tab(1);
+                notice(window, "Unduh Model Asisten terlebih dahulu");
                 return;
             };
             let system_prompt = {
@@ -4437,6 +4501,25 @@ mod android_ui {
         }
     }
 
+    fn java_static_int_arg(app: &slint::android::AndroidApp, method: &str, value: i32) {
+        let Ok(vm) = (unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }) else {
+            return;
+        };
+        let Ok(mut env) = vm.attach_current_thread() else {
+            return;
+        };
+        let raw = app.activity_as_ptr() as jni::sys::jobject;
+        let activity = unsafe { jni::objects::JObject::from_raw(raw) };
+        let result = (|| {
+            let class = env.get_object_class(&activity)?;
+            env.call_static_method(class, method, "(I)V", &[jni::objects::JValue::Int(value)])
+        })();
+        std::mem::forget(activity);
+        if let Err(error) = result {
+            eprintln!("Gagal memanggil {method}: {error}");
+        }
+    }
+
     fn java_static_bool(app: &slint::android::AndroidApp, method: &str) -> Option<bool> {
         let vm = unsafe { jni::JavaVM::from_raw(app.vm_as_ptr().cast()) }.ok()?;
         let mut env = vm.attach_current_thread().ok()?;
@@ -4784,18 +4867,32 @@ mod android_ui {
     }
 
     #[unsafe(no_mangle)]
-    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelImported(
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelDownloadProgress(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        kind: jni::sys::jint,
+        percent: jni::sys::jint,
+    ) {
+        dispatch(move |window, controller| {
+            controller.model_download_progress(window, kind, percent);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelDownloadDone(
         mut env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
-        path: jni::objects::JString<'_>,
+        kind: jni::sys::jint,
+        ok: bool,
+        message: jni::objects::JString<'_>,
     ) {
         let value = env
-            .get_string(&path)
+            .get_string(&message)
             .map(|text| text.to_string_lossy().into_owned())
             .unwrap_or_default();
         let free = APP.get().map(|app| available_bytes(app)).unwrap_or(0);
         dispatch(move |window, controller| {
-            controller.handle_model_import(window, &value, free, show_notice);
+            controller.model_download_finished(window, kind, ok, &value, free, show_notice);
         });
     }
 
@@ -4846,7 +4943,7 @@ mod android_ui {
         controller.refresh(&window);
         controller.drain_notification_events(&window);
         load_notification_context(&app, &controller, &window);
-        controller.refresh_assistant_model(&window, available_bytes(&app));
+        controller.refresh_model_statuses(&window, available_bytes(&app));
         window.set_assistant_messages(ModelRc::new(VecModel::from(vec![
             AssistantMessage {
                 sender: 0,
@@ -5508,25 +5605,15 @@ mod android_ui {
                 }
             }
         });
-        window.on_assistant_import_model({
+        window.on_download_model({
             let app = app.clone();
-            move || java_static_void(&app, "pickModel")
-        });
-        window.on_assistant_delete_model({
             let window_weak = window.as_weak();
             let controller = controller.clone();
-            let free = available_bytes(&app);
-            move || {
+            move |kind| {
                 if let Some(window) = window_weak.upgrade() {
-                    controller.delete_assistant_model(&window, free, show_notice);
-                }
-            }
-        });
-        window.on_assistant_close_import({
-            let window_weak = window.as_weak();
-            move || {
-                if let Some(window) = window_weak.upgrade() {
-                    window.set_assistant_import_open(false);
+                    if controller.begin_model_download(&window, kind, show_notice) {
+                        java_static_int_arg(&app, "downloadModel", kind);
+                    }
                 }
             }
         });

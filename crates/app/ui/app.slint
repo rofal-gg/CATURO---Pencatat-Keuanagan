@@ -1200,7 +1200,7 @@ component ChatBubble inherits Rectangle {
     in property <float> scale: 1;
     in property <length> max-bubble-width;
 
-    horizontal-stretch: 0;
+    horizontal-stretch: 1;
     vertical-stretch: 0;
     HorizontalLayout {
         cross-axis-alignment: end;
@@ -1227,7 +1227,7 @@ component ChatBubble inherits Rectangle {
             }
         }
         Rectangle {
-            horizontal-stretch: 0;
+            horizontal-stretch: 1;
             vertical-stretch: 0;
             min-width: 0px;
             max-width: root.max-bubble-width;
@@ -1337,6 +1337,49 @@ component ChatActionButton inherits Rectangle {
     }
 }
 
+component ModelDownloadCard inherits Card {
+    in property <string> title;
+    in property <string> detail;
+    in property <string> button-text: "Unduh Model";
+    in property <int> percent: -1;
+    callback download();
+
+    VerticalLayout {
+        padding: 14px * root.scale;
+        spacing: 10px * root.scale;
+        Text {
+            text: root.title;
+            font-size: 15px * root.scale;
+            font-weight: 700;
+            color: Theme.text;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.percent >= 0 ? "Mengunduh… " + root.percent + "%" : root.detail;
+            font-size: 13px * root.scale;
+            color: Theme.muted;
+            wrap: word-wrap;
+        }
+        if root.percent >= 0 : Rectangle {
+            height: 6px * root.scale;
+            border-radius: 3px * root.scale;
+            background: Theme.line;
+            clip: true;
+            Rectangle {
+                width: parent.width * Math.max(2, root.percent) / 100;
+                height: 100%;
+                background: Theme.primary;
+            }
+        }
+        if root.percent < 0 : Button {
+            scale: root.scale;
+            width: 100%;
+            text: root.button-text;
+            clicked => { root.download(); }
+        }
+    }
+}
+
 component AssistantChatView inherits VerticalLayout {
     in property <float> scale: 1;
     in property <[AssistantMessage]> assistant-messages: [];
@@ -1344,12 +1387,12 @@ component AssistantChatView inherits VerticalLayout {
     in property <bool> assistant-busy: false;
     in property <bool> assistant-model-ready: false;
     in property <string> assistant-model-status: "";
-    in-out property <bool> assistant-import-open: false;
+    in property <int> assistant-download-percent: -1;
     in property <bool> assistant-voice-holding: false;
     in property <int> assistant-scroll-tick: 0;
     callback assistant-send(string);
     callback assistant-stop();
-    callback assistant-import-model();
+    callback assistant-download-model();
     callback assistant-voice-press();
     callback assistant-voice-release();
     callback assistant-voice-cancel();
@@ -1400,59 +1443,71 @@ component AssistantChatView inherits VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 2px * root.scale;
-                Text {
-                    text: root.assistant-model-ready ? "Model GGUF siap" : "Asisten butuh model GGUF";
-                    font-size: 13px * root.scale;
-                    font-weight: 700;
-                    color: Theme.primary-dark;
-                    wrap: no-wrap;
-                    overflow: elide;
-                }
-                Text {
-                    text: root.assistant-model-status;
-                    font-size: 11px * root.scale;
-                    color: Theme.primary-dark;
-                    wrap: word-wrap;
-                    overflow: elide;
-                    max-height: 32px * root.scale;
-                }
-            }
-            Rectangle {
-                horizontal-stretch: 0;
-                vertical-stretch: 0;
-                width: 88px * root.scale;
-                height: 36px * root.scale;
-                border-radius: 18px * root.scale;
-                background: Theme.primary-fill;
-                VerticalLayout {
-                    alignment: center;
-                    HorizontalLayout {
-                        alignment: center;
-                        cross-axis-alignment: center;
-                        Text {
-                            text: root.assistant-model-ready ? "Ganti" : "Impor";
-                            font-size: 12px * root.scale;
-                            font-weight: 700;
-                            color: Theme.card;
-                            horizontal-alignment: center;
-                            vertical-alignment: center;
-                            wrap: no-wrap;
-                        }
+                    Text {
+                        text: root.assistant-model-ready ? "Model Asisten siap" : "Asisten butuh model AI";
+                        font-size: 13px * root.scale;
+                        font-weight: 700;
+                        color: Theme.primary-dark;
+                        wrap: no-wrap;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.assistant-model-status;
+                        font-size: 11px * root.scale;
+                        color: Theme.primary-dark;
+                        wrap: word-wrap;
+                        overflow: elide;
+                        max-height: 32px * root.scale;
                     }
                 }
-                TouchArea {
-                    clicked => { root.assistant-import-open = true; }
+                if root.assistant-download-percent >= 0 || !root.assistant-model-ready : Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 104px * root.scale;
+                    height: 36px * root.scale;
+                    border-radius: 18px * root.scale;
+                    background: Theme.primary-fill;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            alignment: center;
+                            cross-axis-alignment: center;
+                            Text {
+                                text: root.assistant-download-percent >= 0
+                                    ? root.assistant-download-percent + "%" : "Unduh Model";
+                                font-size: 12px * root.scale;
+                                font-weight: 700;
+                                color: Theme.card;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                wrap: no-wrap;
+                            }
+                        }
+                    }
+                    if root.assistant-download-percent < 0 : TouchArea {
+                        clicked => { root.assistant-download-model(); }
+                    }
                 }
-            }
         }
     }
 
     chat-list := Flickable {
+        horizontal-stretch: 1;
+        width: 100%;
         vertical-stretch: 1;
         VerticalLayout {
+            width: parent.width;
             alignment: start;
             spacing: 12px * root.scale;
             padding: 4px * root.scale;
+            if !root.assistant-model-ready : ModelDownloadCard {
+                scale: root.scale;
+                title: "Model Asisten belum terpasang";
+                detail: "Unduh otomatis ±1,1 GB (Qwen2.5-1.5B) agar asisten menjawab sepenuhnya offline.";
+                button-text: "Unduh Model Asisten";
+                percent: root.assistant-download-percent;
+                download => { root.assistant-download-model(); }
+            }
             for message in root.assistant-messages : ChatBubble {
                 message: message;
                 scale: root.scale;
@@ -1658,9 +1713,13 @@ export component MainWindow inherits Window {
     in-out property <[AssistantMessage]> assistant-messages: [];
     in-out property <string> assistant-input: "";
     in-out property <bool> assistant-busy: false;
-    in-out property <bool> assistant-import-open: false;
+    in-out property <int> llm-download-percent: -1;
+    in-out property <bool> ocr-model-ready: false;
+    in-out property <int> ocr-download-percent: -1;
+    in-out property <bool> stt-model-ready: false;
+    in-out property <int> stt-download-percent: -1;
     in-out property <string> assistant-model-status: "Belum ada model GGUF";
-    in-out property <string> assistant-model-detail: "Impor file GGUF untuk mengaktifkan asisten offline.";
+    in-out property <string> assistant-model-detail: "Unduh Model Asisten untuk mengaktifkan asisten offline.";
     in-out property <bool> assistant-model-ready: false;
     in-out property <string> assistant-free-space: "";
     in-out property <bool> assistant-voice-holding: false;
@@ -1882,9 +1941,7 @@ export component MainWindow inherits Window {
     callback unlock-biometric();
     callback assistant-send(string);
     callback assistant-stop();
-    callback assistant-import-model();
-    callback assistant-delete-model();
-    callback assistant-close-import();
+    callback download-model(int);
     callback assistant-voice-press();
     callback assistant-voice-release();
     callback assistant-voice-cancel();
@@ -2017,9 +2074,6 @@ export component MainWindow inherits Window {
     changed pin-lock-open => {
         if (!root.pin-lock-open) { back-scope.focus(); }
     }
-    changed assistant-import-open => {
-        if (!root.assistant-import-open) { back-scope.focus(); }
-    }
     changed notif-app-sheet-open => {
         if (!root.notif-app-sheet-open) { back-scope.focus(); }
     }
@@ -2055,9 +2109,6 @@ export component MainWindow inherits Window {
                 if (root.pin-lock-open) {
                     accept
                 } else if (root.back-guard) {
-                    accept
-                } else if (root.assistant-import-open) {
-                    root.assistant-close-import();
                     accept
                 } else {
                     root.back-guard = true;
@@ -2577,12 +2628,12 @@ export component MainWindow inherits Window {
                 assistant-busy <=> root.assistant-busy;
                 assistant-model-ready <=> root.assistant-model-ready;
                 assistant-model-status <=> root.assistant-model-status;
-                assistant-import-open <=> root.assistant-import-open;
+                assistant-download-percent <=> root.llm-download-percent;
                 assistant-voice-holding <=> root.assistant-voice-holding;
                 assistant-scroll-tick <=> root.assistant-scroll-tick;
                 assistant-send(text) => { root.assistant-send(text); }
                 assistant-stop => { root.assistant-stop(); }
-                assistant-import-model => { root.assistant-import-model(); }
+                assistant-download-model => { root.download-model(0); }
                 assistant-voice-press => { root.assistant-voice-press(); }
                 assistant-voice-release => { root.assistant-voice-release(); }
                 assistant-voice-cancel => { root.assistant-voice-cancel(); }
@@ -3101,7 +3152,7 @@ export component MainWindow inherits Window {
                             Icon {
                                 x: (parent.width - self.width) / 2;
                                 y: (parent.height - self.height) / 2;
-                                name: IconName.mic;
+                                name: IconName.plus;
                                 size: 29px * root.scale;
                                 tint: Theme.card;
                             }
@@ -3495,6 +3546,14 @@ export component MainWindow inherits Window {
                         text: "Hapus Transaksi";
                         clicked => { root.delete-transaction(root.form-edit-id); }
                     }
+                    if !root.stt-model-ready : ModelDownloadCard {
+                        scale: root.scale;
+                        title: "Model Suara belum terpasang";
+                        detail: "Unduh otomatis ±190 MB agar catatan suara bisa dikenali offline.";
+                        button-text: "Unduh Model Suara";
+                        percent: root.stt-download-percent;
+                        download => { root.download-model(2); }
+                    }
                     Rectangle {
                         height: (root.voice-stage == 1 ? 124px : 64px) * root.scale;
                         clip: false;
@@ -3752,6 +3811,14 @@ export component MainWindow inherits Window {
                                             wrap: word-wrap;
                                         }
                                     }
+                                }
+                                if !root.ocr-model-ready : ModelDownloadCard {
+                                    scale: root.scale;
+                                    title: "Model OCR belum terpasang";
+                                    detail: "Unduh otomatis ±33 MB agar nota bisa dibaca offline.";
+                                    button-text: "Unduh Model OCR";
+                                    percent: root.ocr-download-percent;
+                                    download => { root.download-model(1); }
                                 }
                                 HorizontalLayout {
                                     spacing: 10px * root.scale;
@@ -5945,143 +6012,6 @@ export component MainWindow inherits Window {
                 color: Theme.muted;
                 horizontal-alignment: center;
                 wrap: word-wrap;
-            }
-        }
-    }
-
-    if root.assistant-import-open : Rectangle {
-        background: Theme.bg;
-        VerticalLayout {
-            x: 0;
-            y: 0;
-            padding-top: 16px * root.scale + root.top-inset;
-            padding-bottom: 16px * root.scale + root.bottom-inset;
-            padding-left: Theme.page-padding * root.scale;
-            padding-right: Theme.page-padding * root.scale;
-            spacing: 14px * root.scale;
-            HorizontalLayout {
-                cross-axis-alignment: center;
-                spacing: 16px * root.scale;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    Text {
-                        text: "CATURO";
-                        font-size: 13px * root.scale;
-                        font-weight: 600;
-                        letter-spacing: 0.78px * root.scale;
-                        color: Theme.primary-dark;
-                    }
-                    Text {
-                        text: "Impor Model GGUF";
-                        font-size: 24px * root.scale;
-                        font-weight: 700;
-                        color: Theme.text;
-                        wrap: word-wrap;
-                    }
-                }
-                Rectangle {
-                    horizontal-stretch: 0;
-                    vertical-stretch: 0;
-                    width: 44px * root.scale;
-                    height: 44px * root.scale;
-                    border-radius: 12px * root.scale;
-                    border-width: 1px;
-                    border-color: Theme.line;
-                    background: Theme.card;
-                    VerticalLayout {
-                        alignment: center;
-                        HorizontalLayout {
-                            alignment: center;
-                            cross-axis-alignment: center;
-                            Icon {
-                                name: IconName.close;
-                                size: 20px * root.scale;
-                                tint: Theme.muted;
-                            }
-                        }
-                    }
-                    TouchArea {
-                        clicked => { root.assistant-close-import(); }
-                    }
-                }
-            }
-            Flickable {
-                vertical-stretch: 1;
-                VerticalLayout {
-                    alignment: start;
-                    spacing: 12px * root.scale;
-                    padding-bottom: 12px * root.scale;
-                    Card {
-                        scale: root.scale;
-                        VerticalLayout {
-                            spacing: 8px * root.scale;
-                            padding: 14px * root.scale;
-                            Text {
-                                text: "Model tidak ikut dikemas dalam APK";
-                                font-size: 15px * root.scale;
-                                font-weight: 700;
-                                color: Theme.text;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: "Unduh file model GGUF lewat browser di HP, lalu pilih file itu di sini. Model disalin ke penyimpanan aplikasi dan dipakai sepenuhnya offline. Contoh yang disarankan: Qwen2.5-1.5B-Instruct Q4_K_M (±1 GB). Model 14B tidak didukung.";
-                                font-size: 13px * root.scale;
-                                color: Theme.muted;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
-                    Card {
-                        scale: root.scale;
-                        VerticalLayout {
-                            spacing: 6px * root.scale;
-                            padding: 14px * root.scale;
-                            Text {
-                                text: root.assistant-model-ready ? "Model aktif" : "Belum ada model";
-                                font-size: 15px * root.scale;
-                                font-weight: 700;
-                                color: Theme.primary-dark;
-                            }
-                            Text {
-                                text: root.assistant-model-status;
-                                font-size: 13px * root.scale;
-                                color: Theme.text;
-                                wrap: word-wrap;
-                            }
-                            Text {
-                                text: root.assistant-model-detail;
-                                font-size: 12px * root.scale;
-                                color: Theme.muted;
-                                wrap: word-wrap;
-                            }
-                            if root.assistant-free-space != "" : Text {
-                                text: root.assistant-free-space;
-                                font-size: 12px * root.scale;
-                                color: Theme.muted;
-                                wrap: word-wrap;
-                            }
-                        }
-                    }
-                    Button {
-                        scale: root.scale;
-                        text: root.assistant-model-ready ? "Ganti Model GGUF" : "Pilih File GGUF";
-                        clicked => { root.assistant-import-model(); }
-                    }
-                    if root.assistant-model-ready : Button {
-                        scale: root.scale;
-                        tone: ButtonTone.ghost;
-                        danger: true;
-                        text: "Hapus Model";
-                        clicked => { root.assistant-delete-model(); }
-                    }
-                    Text {
-                        text: "Semua pertanyaan dijawab dari ringkasan keuangan yang dihitung aplikasi. Asisten tidak mengubah data dan tidak memerlukan internet.";
-                        font-size: 12px * root.scale;
-                        color: Theme.muted;
-                        horizontal-alignment: center;
-                        wrap: word-wrap;
-                    }
-                }
             }
         }
     }

@@ -9,8 +9,8 @@ Muat model saat dibutuhkan, lepaskan saat aplikasi ke latar belakang. Dilarang m
 Bila model tidak ada atau RAM kurang, aplikasi tetap berjalan untuk pencatatan manual dan memberi pesan jelas.
 
 ## Chatbot (llama.cpp, crate llama-cpp-2)
-- Model TIDAK dimasukkan ke APK. Pengguna mengunduhnya sendiri lewat browser, lalu memilih file di aplikasi. Salin ke filesDir/models, periksa magic "GGUF" dan ruang kosong.
-- Path model bisa diganti di pengaturan. Jangan menulis nama model di kode.
+- Model TIDAK dimasukkan ke APK. Aplikasi mengunduhnya sendiri dari GitHub Release `models-v1` lewat tombol "Unduh Model" di layar Asisten, lalu menyimpan ke filesDir/models. Periksa SHA-256, magic "GGUF", dan ruang kosong. Tidak ada pemilih file/direktori.
+- Semua berkas model (LLM, OCR, STT) diunduh dari satu GitHub Release yang sama dan diverifikasi dengan `checksums.sha256`. Izin INTERNET hanya untuk unduh ini; pemrosesan tetap offline.
 - Default: Qwen2.5-1.5B-Instruct Q4_K_M (sekitar 1 GB).
 - Opsional: Qwen2.5-Coder-7B-Instruct Q4_K_M (4,68 GB), hanya bila RAM total minimal 12 GB.
 - 14B (sekitar 9 GB) tidak didukung.
