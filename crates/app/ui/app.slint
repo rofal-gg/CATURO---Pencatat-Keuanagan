@@ -1503,7 +1503,7 @@ component AssistantChatView inherits VerticalLayout {
             if !root.assistant-model-ready : ModelDownloadCard {
                 scale: root.scale;
                 title: "Model Asisten belum terpasang";
-                detail: "Unduh otomatis ±1,1 GB (Qwen2.5-1.5B) agar asisten menjawab sepenuhnya offline.";
+                detail: "Unduh otomatis ±1,1 GB agar asisten menjawab sepenuhnya offline.";
                 button-text: "Unduh Model Asisten";
                 percent: root.assistant-download-percent;
                 download => { root.assistant-download-model(); }
@@ -1658,7 +1658,8 @@ export component MainWindow inherits Window {
 
     in-out property <string> date-text: "";
     in-out property <string> header-title: "Caturo";
-    in-out property <string> user-greeting: "Halo, Rofal";
+    in-out property <string> user-greeting: "";
+    in-out property <string> user-name: "";
     in-out property <int> active-tab: 0;
     in-out property <string> notice-text: "";
     callback exit-app();
@@ -1718,7 +1719,7 @@ export component MainWindow inherits Window {
     in-out property <int> ocr-download-percent: -1;
     in-out property <bool> stt-model-ready: false;
     in-out property <int> stt-download-percent: -1;
-    in-out property <string> assistant-model-status: "Belum ada model GGUF";
+    in-out property <string> assistant-model-status: "Belum ada model";
     in-out property <string> assistant-model-detail: "Unduh Model Asisten untuk mengaktifkan asisten offline.";
     in-out property <bool> assistant-model-ready: false;
     in-out property <string> assistant-free-space: "";
@@ -1869,6 +1870,10 @@ export component MainWindow inherits Window {
     in-out property <bool> pin-lock-open: false;
     in-out property <int> pin-lock-seconds: 0;
     in-out property <string> pin-lock-message: "";
+    in-out property <bool> onboarding-open: false;
+    in-out property <string> onboarding-name: "";
+    in-out property <bool> user-name-sheet-open: false;
+    in-out property <string> user-name-input: "";
 
     callback request-refresh();
     callback refresh-report();
@@ -1954,6 +1959,8 @@ export component MainWindow inherits Window {
     callback notif-use-draft(int);
     callback notif-discard-draft(int);
     callback notif-close-app-picker();
+    callback save-user-name(string);
+    callback open-user-name-sheet();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -2077,6 +2084,12 @@ export component MainWindow inherits Window {
     changed notif-app-sheet-open => {
         if (!root.notif-app-sheet-open) { back-scope.focus(); }
     }
+    changed user-name-sheet-open => {
+        if (!root.user-name-sheet-open) { back-scope.focus(); }
+    }
+    changed onboarding-open => {
+        if (!root.onboarding-open) { back-scope.focus(); }
+    }
     changed pin-lock-seconds => {
         if (root.pin-lock-seconds > 0) { pin-timer.running = true; }
     }
@@ -2106,7 +2119,7 @@ export component MainWindow inherits Window {
     back-scope := FocusScope {
         key-pressed(event) => {
             if (event.text == Key.Back) {
-                if (root.pin-lock-open) {
+                if (root.pin-lock-open || root.onboarding-open) {
                     accept
                 } else if (root.back-guard) {
                     accept
@@ -2119,6 +2132,8 @@ export component MainWindow inherits Window {
                         root.voice-manual();
                     } else if (root.scan-active) {
                         root.scan-manual();
+                    } else if (root.user-name-sheet-open) {
+                        root.user-name-sheet-open = false;
                     } else if (root.csv-preview-open) {
                         root.csv-preview-open = false;
                     } else if (root.clear-confirm-open) {
@@ -2275,6 +2290,8 @@ export component MainWindow inherits Window {
                         font-size: 13px * root.scale;
                         font-weight: 600;
                         color: Theme.text;
+                        wrap: no-wrap;
+                        overflow: elide;
                     }
                     Text {
                         text: root.tab-title;
@@ -4729,6 +4746,13 @@ export component MainWindow inherits Window {
                         spacing: 12px * root.scale;
                         SettingsItem {
                             scale: root.scale;
+                            icon: IconName.card;
+                            title: "Nama Pengguna";
+                            subtitle: root.user-name == "" ? "Belum diisi" : "Nama saat ini: " + root.user-name;
+                            clicked => { root.open-user-name-sheet(); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
                             icon: IconName.wallet;
                             title: "Pengelolaan Keuangan";
                             subtitle: "Dompet, kategori, anggaran, dan tabungan";
@@ -6012,6 +6036,74 @@ export component MainWindow inherits Window {
                 color: Theme.muted;
                 horizontal-alignment: center;
                 wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.onboarding-open : Rectangle {
+        background: Theme.bg;
+        VerticalLayout {
+            padding: 24px * root.scale;
+            padding-top: 64px * root.scale + root.top-inset;
+            padding-bottom: 32px * root.scale + root.bottom-inset;
+            spacing: 16px * root.scale;
+            VerticalLayout {
+                horizontal-stretch: 1;
+                alignment: center;
+                Text { text: "Caturo"; font-size: 28px * root.scale; font-weight: 700; color: Theme.primary-dark; horizontal-alignment: center; }
+                Text { text: "Selamat datang"; font-size: 18px * root.scale; font-weight: 700; color: Theme.text; horizontal-alignment: center; }
+                Text {
+                    text: "Masukkan nama pengguna untuk sapaan di Beranda. Nama hanya disimpan di HP ini.";
+                    font-size: 14px * root.scale;
+                    color: Theme.muted;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+            }
+            Card {
+                scale: root.scale;
+                VerticalLayout {
+                    spacing: 12px * root.scale;
+                    padding: 16px * root.scale;
+                    ManageField { scale: root.scale; label: "Nama Pengguna"; value <=> root.onboarding-name; }
+                    Button { scale: root.scale; text: "Mulai"; clicked => { root.save-user-name(root.onboarding-name); } }
+                }
+            }
+            Rectangle { vertical-stretch: 1; }
+            Text {
+                text: "Nama bisa diubah kapan saja di Pengaturan";
+                font-size: 13px * root.scale;
+                color: Theme.muted;
+                horizontal-alignment: center;
+                wrap: word-wrap;
+            }
+        }
+    }
+
+    if root.user-name-sheet-open : Rectangle {
+        background: #1f293761;
+        TouchArea { clicked => { root.user-name-sheet-open = false; } }
+    }
+    if root.user-name-sheet-open : Rectangle {
+        x: 16px * root.scale;
+        y: (root.height - 208px * root.scale) / 2;
+        width: root.width - 32px * root.scale;
+        height: 208px * root.scale;
+        background: Theme.card;
+        border-radius: Theme.card-radius * root.scale;
+        drop-shadow-offset-y: 8px * root.scale;
+        drop-shadow-blur: 24px * root.scale;
+        drop-shadow-color: #1f29370f;
+        VerticalLayout {
+            padding: 16px * root.scale;
+            spacing: 12px * root.scale;
+            Text { text: "Ubah Nama Pengguna"; font-size: 22px * root.scale; font-weight: 700; color: Theme.text; }
+            ManageField { scale: root.scale; label: "Nama Pengguna"; value <=> root.user-name-input; }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                spacing: 8px * root.scale;
+                Button { scale: root.scale; horizontal-stretch: 1; tone: ButtonTone.ghost; text: "Batal"; clicked => { root.user-name-sheet-open = false; } }
+                Button { scale: root.scale; horizontal-stretch: 1; text: "Simpan"; clicked => { root.save-user-name(root.user-name-input); } }
             }
         }
     }

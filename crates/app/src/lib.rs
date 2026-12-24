@@ -909,8 +909,7 @@ mod data {
             window.set_voice_busy(false);
             window.set_voice_stage(4);
             window.set_voice_status(status.into());
-            let message: String = detail.chars().take(160).collect();
-            window.set_voice_detail(message.into());
+            window.set_voice_detail(safe_model_detail(detail).into());
         }
 
         pub fn voice_draft_fields(text: &str) -> (bool, String, String, String) {
@@ -1026,7 +1025,7 @@ mod data {
                                     window.set_assistant_voice_holding(false);
                                     show_notice(
                                         &window,
-                                        &format!("Gagal mengenali suara: {error}"),
+                                        "Gagal mengenali suara. Unduh ulang Model Suara atau coba lagi.",
                                     );
                                 } else {
                                     controller.voice_failure(
@@ -1091,10 +1090,7 @@ mod data {
                 let _ = repo.set_setting("assistant_model_path", path.as_deref().unwrap_or(""));
             }
             let status = match &path {
-                Some(text) => Path::new(text)
-                    .file_name()
-                    .map(|name| name.to_string_lossy().into_owned())
-                    .unwrap_or_else(|| text.clone()),
+                Some(_) => "Tersimpan di perangkat".to_string(),
                 None => "Belum ada model".to_string(),
             };
             let size_mb = path
@@ -1102,8 +1098,8 @@ mod data {
                 .and_then(|text| fs::metadata(text).ok())
                 .map(|meta| meta.len() / (1024 * 1024));
             let detail = match size_mb {
-                Some(mb) => format!("File GGUF terverifikasi · {mb} MB · tersimpan di perangkat"),
-                None => "Unduh Model Asisten untuk mengaktifkan tanya jawab offline.".to_string(),
+                Some(mb) => format!("Model terverifikasi · {mb} MB · tersimpan di perangkat"),
+                None => "Unduh Model Asisten untuk mengaktifkan asisten offline.".to_string(),
             };
             window.set_assistant_model_ready(ready);
             window.set_assistant_model_status(status.into());
@@ -1215,7 +1211,10 @@ mod data {
                 };
                 notice(window, text);
             } else {
-                notice(window, &format!("Gagal mengunduh model: {message}"));
+                notice(
+                    window,
+                    &format!("Gagal mengunduh model: {}", safe_model_detail(message)),
+                );
             }
         }
 
@@ -1353,7 +1352,7 @@ mod data {
         }
 
         pub fn scan_failure(&self, window: &MainWindow, detail: &str) {
-            let message: String = detail.chars().take(160).collect();
+            let message = safe_model_detail(detail);
             window.set_scan_status(format!("Gagal membaca nota: {message}").into());
             window.set_scan_failed(true);
         }
@@ -1792,6 +1791,68 @@ mod data {
             SharedString::from(value.to_string())
         }
 
+        pub fn greeting_for_name(raw: &str) -> String {
+            caturo_core::repository::normalize_user_name(raw)
+                .map(|name| format!("Halo, {name}"))
+                .unwrap_or_default()
+        }
+
+        pub fn load_user_name(&self, window: &MainWindow) {
+            let name = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| repo.user_name().ok().flatten());
+            match name {
+                Some(name) => {
+                    window.set_user_greeting(Self::greeting_for_name(&name).into());
+                    window.set_user_name(name.into());
+                    window.set_onboarding_open(false);
+                }
+                None => {
+                    window.set_user_name("".into());
+                    window.set_user_greeting("".into());
+                    window.set_onboarding_name("".into());
+                    window.set_onboarding_open(true);
+                }
+            }
+        }
+
+        pub fn open_user_name_sheet(&self, window: &MainWindow) {
+            let name = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| repo.user_name().ok().flatten())
+                .unwrap_or_default();
+            window.set_user_name_input(name.into());
+            window.set_user_name_sheet_open(true);
+        }
+
+        pub fn save_user_name(
+            &self,
+            window: &MainWindow,
+            raw: &str,
+            notice: impl Fn(&MainWindow, &str),
+        ) {
+            let result = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| repo.set_user_name(raw).ok());
+            match result {
+                Some(name) => {
+                    window.set_user_greeting(Self::greeting_for_name(&name).into());
+                    window.set_user_name(name.into());
+                    window.set_onboarding_open(false);
+                    window.set_user_name_sheet_open(false);
+                    window.set_user_name_input("".into());
+                    notice(window, "Nama tersimpan");
+                }
+                None => notice(window, "Nama pengguna wajib diisi"),
+            }
+        }
+
         pub fn open_settings(&self, window: &MainWindow) {
             let Ok(repo) = self.repo.lock() else {
                 return;
@@ -1806,6 +1867,7 @@ mod data {
         pub fn close_settings(&self, window: &MainWindow) {
             window.set_manage_picker_open(false);
             window.set_manage_sheet_open(false);
+            window.set_user_name_sheet_open(false);
             window.set_settings_open(false);
         }
 
@@ -2447,6 +2509,7 @@ mod data {
                     self.refresh_security(window);
                     self.refresh_notifications(window);
                     self.check_pin_lock(window);
+                    self.load_user_name(window);
                     notice(window, "Cadangan berhasil dipulihkan");
                 }
                 None => notice(window, "Cadangan tidak valid atau gagal dipulihkan"),
@@ -2488,6 +2551,7 @@ mod data {
             self.refresh_report(window);
             self.refresh_security(window);
             self.refresh_notifications(window);
+            self.load_user_name(window);
             notice(
                 window,
                 if result.is_some() {
@@ -4026,6 +4090,18 @@ mod data {
         window.invoke_show_notice(SharedString::from(message));
     }
 
+    fn safe_model_detail(detail: &str) -> String {
+        let lower = detail.to_ascii_lowercase();
+        let markers = [
+            "qwen", "glm", "whisper", "ggml", "gguf", "onnx", "paddle", "vosk", "sherpa", "llama",
+            "deepseek", "gpt", "claude", "gemini", ".bin", ".so", ".txt", "/",
+        ];
+        if markers.iter().any(|marker| lower.contains(marker)) {
+            return "Berkas model belum lengkap. Unduh ulang model pada fitur ini.".to_string();
+        }
+        detail.chars().take(160).collect()
+    }
+
     fn append_assistant_token(window: &MainWindow, index: usize, token: &str) {
         let model = window.get_assistant_messages();
         if let Some(messages) = model.as_any().downcast_ref::<VecModel<AssistantMessage>>() {
@@ -4055,7 +4131,7 @@ mod data {
                     text: "".into(),
                 });
                 if let Err(error) = result {
-                    let detail: String = error.chars().take(180).collect();
+                    let detail = safe_model_detail(&error);
                     row.text = format!("Gagal menjawab: {detail}").into();
                 } else if row.text.trim().is_empty() {
                     row.text = "Jawaban dihentikan.".into();
@@ -4071,6 +4147,28 @@ mod data {
     #[cfg(test)]
     mod tests {
         use super::*;
+
+        #[test]
+        fn model_errors_never_reveal_model_identity() {
+            let samples = [
+                "File model tidak ada: /data/user/0/id.caturo.tahap1a/files/ocr/det.onnx",
+                "Model whisper gagal dimuat: ggml-small-q5_1.bin",
+                "Model gagal dimuat: qwen2.5-1.5b-instruct-q4_k_m.gguf",
+                "Checksum glm-4-9b.gguf tidak sesuai",
+            ];
+            for sample in samples {
+                let safe = safe_model_detail(sample).to_ascii_lowercase();
+                for leaked in [
+                    "qwen", "glm", "whisper", "ggml", "gguf", "onnx", "det.", "rec.", "/",
+                ] {
+                    assert!(!safe.contains(leaked), "bocor '{leaked}' pada: {safe}");
+                }
+            }
+            assert_eq!(
+                safe_model_detail("Ruang penyimpanan tidak cukup"),
+                "Ruang penyimpanan tidak cukup"
+            );
+        }
 
         #[test]
         fn amount_input_groups_thousands_and_keeps_digits_only() {
@@ -4228,6 +4326,17 @@ mod data {
             let (_, amount, _, _, date) = Controller::receipt_draft_fields("TOKO\nSUBTOTAL 90.000");
             assert_eq!(amount, "0");
             assert_eq!(date, None);
+        }
+
+        #[test]
+        fn user_name_greeting_uses_normalized_name() {
+            assert_eq!(Controller::greeting_for_name("  Rofal  "), "Halo, Rofal");
+            assert_eq!(Controller::greeting_for_name(""), "");
+            assert_eq!(Controller::greeting_for_name("  \n "), "");
+            assert_eq!(
+                Controller::greeting_for_name(&"A".repeat(40)),
+                format!("Halo, {}", "A".repeat(24))
+            );
         }
 
         #[test]
@@ -4952,6 +5061,7 @@ mod android_ui {
             },
         ])));
         controller.check_pin_lock(&window);
+        controller.load_user_name(&window);
 
         let notice = |window: &MainWindow, message: &str| show_notice(window, message);
 
@@ -5692,6 +5802,24 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     window.set_notif_app_sheet_open(false);
+                }
+            }
+        });
+        window.on_save_user_name({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move |name| {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.save_user_name(&window, &name, show_notice);
+                }
+            }
+        });
+        window.on_open_user_name_sheet({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_user_name_sheet(&window);
                 }
             }
         });

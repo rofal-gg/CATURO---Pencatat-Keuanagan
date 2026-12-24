@@ -669,6 +669,16 @@ impl Repository {
         Ok(())
     }
 
+    pub fn user_name(&self) -> Result<Option<String>> {
+        self.get_setting("user_name")
+    }
+
+    pub fn set_user_name(&self, raw: &str) -> Result<String> {
+        let name = normalize_user_name(raw)?;
+        self.set_setting("user_name", &name)?;
+        Ok(name)
+    }
+
     pub fn set_setting(&self, key: &str, value: &str) -> Result<()> {
         self.conn.execute(
             "INSERT INTO settings (key, value) VALUES (?1, ?2)
@@ -688,6 +698,23 @@ impl Repository {
             .optional()
             .map_err(Error::from)
     }
+}
+
+pub const MAX_USER_NAME_CHARS: usize = 24;
+
+pub fn normalize_user_name(raw: &str) -> Result<String> {
+    let name: String = raw
+        .chars()
+        .filter(|ch| !ch.is_control())
+        .collect::<String>()
+        .trim()
+        .chars()
+        .take(MAX_USER_NAME_CHARS)
+        .collect();
+    if name.is_empty() {
+        return Err(Error::InvalidTransaction("user_name"));
+    }
+    Ok(name)
 }
 
 fn ensure_updated(changed: usize) -> Result<()> {
@@ -1266,5 +1293,23 @@ mod tests {
         assert!(repo.list_notification_drafts().unwrap().is_empty());
         repo.set_notification_enabled(false).unwrap();
         assert!(!repo.notification_enabled().unwrap());
+    }
+
+    #[test]
+    fn user_name_is_trimmed_limited_and_cleared_by_clear_all() {
+        let mut repo = repo();
+        assert_eq!(repo.user_name().unwrap(), None);
+        assert!(matches!(
+            repo.set_user_name("   \n  "),
+            Err(Error::InvalidTransaction("user_name"))
+        ));
+        assert_eq!(repo.set_user_name("  Rofal  ").unwrap(), "Rofal");
+        assert_eq!(repo.user_name().unwrap(), Some("Rofal".into()));
+        assert_eq!(
+            repo.set_user_name(&"A".repeat(40)).unwrap().chars().count(),
+            24
+        );
+        repo.clear_all().unwrap();
+        assert_eq!(repo.user_name().unwrap(), None);
     }
 }
