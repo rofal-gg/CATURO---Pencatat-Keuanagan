@@ -100,6 +100,8 @@ mod data {
         notif_packages: Arc<Mutex<Vec<String>>>,
         notif_access_granted: Arc<AtomicBool>,
         active_notif_draft_id: Arc<Mutex<i64>>,
+        daily_reminder_granted: Arc<AtomicBool>,
+        daily_reminder_last: Arc<Mutex<String>>,
     }
 
     impl Controller {
@@ -125,6 +127,8 @@ mod data {
                 notif_packages: Arc::new(Mutex::new(Vec::new())),
                 notif_access_granted: Arc::new(AtomicBool::new(false)),
                 active_notif_draft_id: Arc::new(Mutex::new(0)),
+                daily_reminder_granted: Arc::new(AtomicBool::new(false)),
+                daily_reminder_last: Arc::new(Mutex::new(String::new())),
             }
         }
 
@@ -1876,13 +1880,73 @@ mod data {
             if page == 2 {
                 window.set_manage_savings_filter(0);
                 window.set_settings_page(1);
-            } else if page == 8 {
+            } else if page == 8 || page == 10 || page == 11 {
                 window.set_settings_page(1);
+            } else if page == 12 {
+                self.close_settings(window);
             } else if page > 2 {
                 self.open_manage(window, 2);
             } else {
                 self.close_settings(window);
             }
+        }
+
+        pub fn open_inbox(&self, window: &MainWindow) {
+            self.open_settings(window);
+            window.set_settings_page(12);
+            self.refresh_daily_reminder(window);
+            self.refresh_notifications(window);
+        }
+
+        pub fn set_daily_reminder_status(&self, granted: bool, last: String) {
+            self.daily_reminder_granted
+                .store(granted, Ordering::Relaxed);
+            if let Ok(mut slot) = self.daily_reminder_last.lock() {
+                *slot = last;
+            }
+        }
+
+        pub fn refresh_daily_reminder(&self, window: &MainWindow) {
+            window.set_daily_reminder_granted(self.daily_reminder_granted.load(Ordering::Relaxed));
+            let last = self
+                .daily_reminder_last
+                .lock()
+                .map(|slot| slot.clone())
+                .unwrap_or_default();
+            window.set_daily_reminder_last(last.into());
+        }
+
+        pub fn open_transfer(&self, window: &MainWindow) {
+            self.open_settings(window);
+            self.open_manage(window, 3);
+            self.open_manage_sheet(window, 4, 0);
+        }
+
+        pub fn open_display(&self, window: &MainWindow) {
+            self.open_settings(window);
+            window.set_settings_page(10);
+        }
+
+        pub fn open_about(&self, window: &MainWindow) {
+            self.open_settings(window);
+            window.set_settings_page(11);
+        }
+
+        pub fn set_balance_hidden_preference(&self, hidden: bool) {
+            if let Ok(repo) = self.repo.lock() {
+                let _ = repo.set_setting("balance_hidden_on_start", if hidden { "1" } else { "0" });
+            }
+        }
+
+        pub fn load_balance_hidden_preference(&self, window: &MainWindow) {
+            let hidden = self
+                .repo
+                .lock()
+                .ok()
+                .and_then(|repo| repo.get_setting("balance_hidden_on_start").ok().flatten())
+                .as_deref()
+                == Some("1");
+            window.set_balance_hidden(hidden);
         }
 
         pub fn normalize_pin_input(text: &str) -> String {
@@ -2552,6 +2616,7 @@ mod data {
             self.refresh_security(window);
             self.refresh_notifications(window);
             self.load_user_name(window);
+            window.set_balance_hidden(false);
             notice(
                 window,
                 if result.is_some() {
@@ -2583,6 +2648,7 @@ mod data {
         }
 
         pub fn open_manage(&self, window: &MainWindow, page: i32) {
+            window.set_settings_open(true);
             window.set_settings_page(page);
             if page == 4 || page == 7 {
                 window.set_manage_kind_index(0);
@@ -4340,6 +4406,40 @@ mod data {
         }
 
         #[test]
+        fn daily_reminder_status_and_balance_preference_persist() {
+            let repo = Repository::in_memory().unwrap();
+            let controller = Controller::new(repo, String::new());
+            controller.set_daily_reminder_status(true, "25 Desember 2026".into());
+            assert!(controller.daily_reminder_granted.load(Ordering::Relaxed));
+            assert_eq!(
+                controller.daily_reminder_last.lock().unwrap().as_str(),
+                "25 Desember 2026"
+            );
+            controller.set_balance_hidden_preference(true);
+            assert_eq!(
+                controller
+                    .repo
+                    .lock()
+                    .unwrap()
+                    .get_setting("balance_hidden_on_start")
+                    .unwrap()
+                    .as_deref(),
+                Some("1")
+            );
+            controller.set_balance_hidden_preference(false);
+            assert_eq!(
+                controller
+                    .repo
+                    .lock()
+                    .unwrap()
+                    .get_setting("balance_hidden_on_start")
+                    .unwrap()
+                    .as_deref(),
+                Some("0")
+            );
+        }
+
+        #[test]
         fn short_hold_is_discarded() {
             assert!(Controller::should_discard_hold(0));
             assert!(Controller::should_discard_hold(399));
@@ -4976,6 +5076,51 @@ mod android_ui {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onDailyReminderShown(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+    ) {
+        dispatch(move |window, controller| {
+            let granted = APP
+                .get()
+                .and_then(|app| java_static_bool(app, "dailyReminderGranted"))
+                .unwrap_or(false);
+            let last = APP
+                .get()
+                .and_then(|app| java_static_string(app, "dailyReminderLastShown"))
+                .unwrap_or_default();
+            controller.set_daily_reminder_status(granted, last);
+            controller.refresh_daily_reminder(window);
+        });
+    }
+
+    #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onDailyReminderPermission(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+        granted: bool,
+    ) {
+        dispatch(move |window, controller| {
+            let last = APP
+                .get()
+                .and_then(|app| java_static_string(app, "dailyReminderLastShown"))
+                .unwrap_or_default();
+            controller.set_daily_reminder_status(granted, last);
+            controller.refresh_daily_reminder(window);
+            if window.get_settings_page() == 12 {
+                show_notice(
+                    window,
+                    if granted {
+                        "Notifikasi harian diaktifkan"
+                    } else {
+                        "Izin notifikasi tidak diberikan"
+                    },
+                );
+            }
+        });
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelDownloadProgress(
         _env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
@@ -5062,6 +5207,12 @@ mod android_ui {
         ])));
         controller.check_pin_lock(&window);
         controller.load_user_name(&window);
+        controller.load_balance_hidden_preference(&window);
+        controller.set_daily_reminder_status(
+            java_static_bool(&app, "dailyReminderGranted").unwrap_or(false),
+            java_static_string(&app, "dailyReminderLastShown").unwrap_or_default(),
+        );
+        controller.refresh_daily_reminder(&window);
 
         let notice = |window: &MainWindow, message: &str| show_notice(window, message);
 
@@ -5076,10 +5227,12 @@ mod android_ui {
         });
         window.on_toggle_balance({
             let window_weak = window.as_weak();
+            let controller = controller.clone();
             move || {
                 if let Some(window) = window_weak.upgrade() {
-                    let hidden = window.get_balance_hidden();
-                    window.set_balance_hidden(!hidden);
+                    let hidden = !window.get_balance_hidden();
+                    window.set_balance_hidden(hidden);
+                    controller.set_balance_hidden_preference(hidden);
                 }
             }
         });
@@ -5820,6 +5973,50 @@ mod android_ui {
             move || {
                 if let Some(window) = window_weak.upgrade() {
                     controller.open_user_name_sheet(&window);
+                }
+            }
+        });
+        window.on_open_inbox({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_inbox(&window);
+                }
+            }
+        });
+        window.on_request_daily_reminder({
+            let app = app.clone();
+            move || java_static_void(&app, "requestDailyReminder")
+        });
+        window.on_open_notification_permission_settings({
+            let app = app.clone();
+            move || java_static_void(&app, "openNotificationPermissionSettings")
+        });
+        window.on_open_transfer({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_transfer(&window);
+                }
+            }
+        });
+        window.on_open_display({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_display(&window);
+                }
+            }
+        });
+        window.on_open_about({
+            let window_weak = window.as_weak();
+            let controller = controller.clone();
+            move || {
+                if let Some(window) = window_weak.upgrade() {
+                    controller.open_about(&window);
                 }
             }
         });

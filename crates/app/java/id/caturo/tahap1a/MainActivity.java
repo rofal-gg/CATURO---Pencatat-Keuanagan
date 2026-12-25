@@ -5,6 +5,7 @@ import android.content.Intent;
 import android.content.pm.ApplicationInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import java.text.SimpleDateFormat;
@@ -56,6 +57,10 @@ public class MainActivity extends NativeActivity {
 
     public native void onNotificationDraftReady();
 
+    public native void onDailyReminderPermission(boolean granted);
+
+    public native void onDailyReminderShown();
+
     public static String notificationListenerComponent() {
         return "id.caturo.tahap1a/id.caturo.tahap1a.NotificationReaderService";
     }
@@ -84,6 +89,32 @@ public class MainActivity extends NativeActivity {
         Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         instance.startActivity(intent);
+    }
+
+    public static boolean dailyReminderGranted() {
+        return DailyReminder.hasPermission(instance);
+    }
+
+    public static void requestDailyReminder() {
+        DailyReminder.requestPermission(instance);
+    }
+
+    public static String dailyReminderLastShown() {
+        return DailyReminder.lastShown(instance);
+    }
+
+    public static void openNotificationPermissionSettings() {
+        if (instance == null) {
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 26) {
+            Intent intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+            intent.putExtra(Settings.EXTRA_APP_PACKAGE, instance.getPackageName());
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            instance.startActivity(intent);
+        } else {
+            openAppSettings();
+        }
     }
 
     public static void onNotificationPosted() {
@@ -223,6 +254,11 @@ public class MainActivity extends NativeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         instance = this;
+        DailyReminder.schedule(this);
+        String testDailyReminder = getIntent().getStringExtra("caturo_test_daily_reminder");
+        if (testDailyReminder != null && !testDailyReminder.isEmpty()) {
+            getWindow().getDecorView().postDelayed(() -> DailyReminder.show(this), 2500);
+        }
         String testAudio = getIntent().getStringExtra("caturo_test_audio");
         if (testAudio != null && !testAudio.isEmpty()) {
             final String audio = testAudio;
@@ -291,6 +327,12 @@ public class MainActivity extends NativeActivity {
             boolean granted = grantResults.length > 0
                     && grantResults[0] == PackageManager.PERMISSION_GRANTED;
             onMicPermission(granted);
+        }
+        if (requestCode == DailyReminder.REQUEST_PERMISSION) {
+            boolean granted = grantResults.length > 0
+                    && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+            DailyReminder.schedule(this);
+            onDailyReminderPermission(granted);
         }
     }
 }

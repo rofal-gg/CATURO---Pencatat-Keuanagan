@@ -9,7 +9,7 @@ Jalankan dan tempel output ringkasnya:
 2. cargo clippy -p core -- -D warnings
 3. cargo test -p core
 4. Build APK: cargo apk2 build untuk crates/app, target aarch64-linux-android (sesuaikan sintaks dengan README cargo-apk2)
-5. aapt2 dump permissions <apk> : hanya boleh ada RECORD_AUDIO, USE_BIOMETRIC, BIND_NOTIFICATION_LISTENER_SERVICE, dan INTERNET (khusus unduh model AI dari GitHub Release); tidak boleh ada izin lain
+5. aapt2 dump permissions <apk> : hanya boleh ada RECORD_AUDIO, USE_BIOMETRIC, BIND_NOTIFICATION_LISTENER_SERVICE, POST_NOTIFICATIONS (pengingat harian lokal), dan INTERNET (khusus unduh model AI dari GitHub Release); tidak boleh ada izin lain
 6. Jika HP tersambung: adb install -r, buka aplikasi, adb logcat untuk memastikan tidak ada crash
 
 Lalu laporkan:

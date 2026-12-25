@@ -7,8 +7,11 @@
     <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <uses-permission android:name="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" />
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application
         android:label="Caturo"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:allowBackup="false"
         android:debuggable="true">
         <provider
@@ -34,6 +37,9 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_cashflow" />
         </receiver>
+        <receiver
+            android:name="id.caturo.tahap1a.DailyReminderReceiver"
+            android:exported="false" />
         <activity
             android:name="id.caturo.tahap1a.MainActivity"
             android:exported="true"

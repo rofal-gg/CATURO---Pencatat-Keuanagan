@@ -1874,6 +1874,9 @@ export component MainWindow inherits Window {
     in-out property <string> onboarding-name: "";
     in-out property <bool> user-name-sheet-open: false;
     in-out property <string> user-name-input: "";
+    in-out property <bool> daily-reminder-granted: false;
+    in-out property <string> daily-reminder-last: "";
+    in-out property <bool> widget-guide-open: false;
 
     callback request-refresh();
     callback refresh-report();
@@ -1961,6 +1964,12 @@ export component MainWindow inherits Window {
     callback notif-close-app-picker();
     callback save-user-name(string);
     callback open-user-name-sheet();
+    callback open-inbox();
+    callback request-daily-reminder();
+    callback open-notification-permission-settings();
+    callback open-transfer();
+    callback open-display();
+    callback open-about();
 
     out property <float> scale: clamp(root.width / 390px, 0.85, 1.15);
     out property <length> top-inset: max(root.safe-area-insets.top, 24px * root.scale);
@@ -2000,8 +2009,12 @@ export component MainWindow inherits Window {
         root.settings-page == 5 ? "Kelola Anggaran" :
         root.settings-page == 6 ? "Target Tabungan" :
         root.settings-page == 8 ? "Keamanan & Privasi" :
-        root.settings-page == 9 ? "Draf dari Notifikasi" : "Transaksi Rutin";
-    out property <string> settings-eyebrow: root.settings-page == 1 ? "CATURO" : "PENGATURAN";
+        root.settings-page == 9 ? "Draf dari Notifikasi" :
+        root.settings-page == 10 ? "Tampilan & Format" :
+        root.settings-page == 11 ? "Tingkat Lanjut" :
+        root.settings-page == 12 ? "Pemberitahuan" : "Transaksi Rutin";
+    out property <string> settings-eyebrow: root.settings-page == 1
+        || root.settings-page == 12 ? "CATURO" : "PENGATURAN";
     out property <length> manage-sheet-height: min(root.height * 0.92, 780px * root.scale + root.bottom-inset);
     out property <bool> manage-is-form: root.manage-kind == 1 || root.manage-kind == 5 ||
         root.manage-kind == 8 || root.manage-kind == 10 || root.manage-kind == 11 ||
@@ -2030,6 +2043,9 @@ export component MainWindow inherits Window {
     }
     changed manage-picker-open => {
         if (!root.manage-picker-open) { back-scope.focus(); }
+    }
+    changed widget-guide-open => {
+        if (!root.widget-guide-open) { back-scope.focus(); }
     }
     changed settings-open => {
         if (!root.settings-open) { back-scope.focus(); }
@@ -2144,11 +2160,16 @@ export component MainWindow inherits Window {
                         root.manage-picker-open = false;
                     } else if (root.manage-sheet-open) {
                         root.manage-sheet-open = false;
+                    } else if (root.widget-guide-open) {
+                        root.widget-guide-open = false;
                     } else if (root.settings-open && root.settings-page == 2) {
                         root.manage-savings-filter = 0;
                         root.settings-page = 1;
-                    } else if (root.settings-open && (root.settings-page == 8 || root.settings-page == 9)) {
+                    } else if (root.settings-open && (root.settings-page == 8 || root.settings-page == 9
+                            || root.settings-page == 10 || root.settings-page == 11)) {
                         root.settings-page = 1;
+                    } else if (root.settings-open && root.settings-page == 12) {
+                        root.close-settings();
                     } else if (root.settings-open && root.settings-page > 2) {
                         root.manage-savings-filter = 0;
                         root.open-manage(2);
@@ -2258,7 +2279,7 @@ export component MainWindow inherits Window {
                         scale: root.scale;
                         name: IconName.bell;
                         badge: true;
-                        clicked => { root.show-notice("Pemberitahuan — Segera hadir"); }
+                        clicked => { root.open-inbox(); }
                     }
                     HeaderIconButton {
                         scale: root.scale;
@@ -2537,7 +2558,7 @@ export component MainWindow inherits Window {
                             scale: root.scale;
                             title: "Dompet Saya";
                             action: "Kelola";
-                            action-clicked => { root.show-notice("Kelola dompet — Segera hadir"); }
+                            action-clicked => { root.open-manage(3); }
                         }
                         ChoiceRow {
                             scale: root.scale;
@@ -2545,13 +2566,13 @@ export component MainWindow inherits Window {
                             title: root.wallet-balance;
                             detail: root.wallet-name;
                             trailing: "Dipilih";
-                            clicked => { root.show-notice("Detail dompet — Segera hadir"); }
+                            clicked => { root.open-manage(3); }
                         }
                         ChoiceRow {
                             scale: root.scale;
                             name: IconName.plus;
                             title: "Kelola Dompet";
-                            clicked => { root.show-notice("Kelola dompet — Segera hadir"); }
+                            clicked => { root.open-manage(3); }
                         }
                     }
 
@@ -2586,14 +2607,14 @@ export component MainWindow inherits Window {
                                 label: "Transfer";
                                 name: IconName.transfer;
                                 tone: Theme.orange-ink;
-                                clicked => { root.show-notice("Transfer — Segera hadir"); }
+                                clicked => { root.open-transfer(); }
                             }
                             QuickAction {
                                 scale: root.scale;
                                 label: "Rutin";
                                 name: IconName.repeat;
                                 tone: Theme.blue-ink;
-                                clicked => { root.show-notice("Transaksi rutin — Segera hadir"); }
+                                clicked => { root.open-manage(7); }
                             }
                         }
                     }
@@ -4763,8 +4784,7 @@ export component MainWindow inherits Window {
                             icon: IconName.sliders;
                             title: "Tampilan & Format";
                             subtitle: "Mata uang, tema, widget, dan urutan";
-                            badge: "Segera hadir";
-                            clicked => { root.show-notice("Tampilan & Format — Segera hadir"); }
+                            clicked => { root.open-display(); }
                         }
                         SettingsItem {
                             scale: root.scale;
@@ -4783,10 +4803,9 @@ export component MainWindow inherits Window {
                         SettingsItem {
                             scale: root.scale;
                             icon: IconName.settings;
-                            title: "Tingkat Lancar";
+                            title: "Tingkat Lanjut";
                             subtitle: "Bantuan, info aplikasi, dan opsi tambahan";
-                            badge: "Segera hadir";
-                            clicked => { root.show-notice("Tingkat Lancar — Segera hadir"); }
+                            clicked => { root.open-about(); }
                         }
                     }
 
@@ -5180,10 +5199,184 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    if root.settings-page == 10 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Text {
+                            text: "Semua preferensi disimpan di perangkat ini.";
+                            font-size: 14px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 4px * root.scale;
+                                padding: 12px * root.scale;
+                                Text { text: "Mata Uang"; font-size: 15px * root.scale; font-weight: 600; color: Theme.text; }
+                                Text { text: "Rupiah (IDR)"; font-size: 12px * root.scale; color: Theme.muted; }
+                            }
+                        }
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 4px * root.scale;
+                                padding: 12px * root.scale;
+                                Text { text: "Tema"; font-size: 15px * root.scale; font-weight: 600; color: Theme.text; }
+                                Text { text: "Terang"; font-size: 12px * root.scale; color: Theme.muted; }
+                            }
+                        }
+                        SwitchRow {
+                            scale: root.scale;
+                            title: "Sembunyikan Saldo Saat Dibuka";
+                            subtitle: "Saldo disembunyikan setiap kali aplikasi dibuka";
+                            checked: root.balance-hidden;
+                            toggled => { root.toggle-balance(); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.chart;
+                            title: "Mode Ringkasan Widget (4x2)";
+                            subtitle: "Arus Kas Hari Ini • Saldo Kas & Dompet";
+                            clicked => { root.widget-guide-open = true; }
+                        }
+                    }
+
+                    if root.settings-page == 11 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                padding: 14px * root.scale;
+                                Text {
+                                    text: "Bantuan & Lapor Kendala";
+                                    font-size: 16px * root.scale;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: "Catat manual lewat Aksi cepat › Catat. Untuk suara, tahan tombol mikrofon lalu lepas. Untuk nota, pilih Scan Nota › Kamera atau Galeri.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Izin mikrofon dipakai untuk suara; izin notifikasi untuk pengingat harian & draf transaksi. Semua diproses di perangkat ini.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Cadangkan data lewat Pengaturan › Keamanan & Privasi › Ekspor Cadangan sebelum menghapus data lokal.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                padding: 14px * root.scale;
+                                Text {
+                                    text: "Tentang caturo";
+                                    font-size: 16px * root.scale;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: "Versi 1.0 • Pencatat keuangan offline untuk usaha kecil.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Kebijakan Privasi: semua data disimpan di perangkat ini, tanpa akun, iklan, atau analytics. Internet hanya dipakai untuk mengunduh model AI dari rilis resmi proyek ini.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                Text {
+                                    text: "Lisensi: Slint Royalty-free 2.0 (dengan atribusi) dan pustaka sumber terbuka yang tercantum dalam proyek.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                            }
+                        }
+                    }
+
+                    if root.settings-page == 12 : VerticalLayout {
+                        spacing: 12px * root.scale;
+                        Card {
+                            scale: root.scale;
+                            VerticalLayout {
+                                spacing: 8px * root.scale;
+                                padding: 14px * root.scale;
+                                Text {
+                                    text: root.daily-reminder-granted
+                                        ? "Pengingat harian aktif"
+                                        : "Pengingat harian belum diaktifkan";
+                                    font-size: 16px * root.scale;
+                                    font-weight: 700;
+                                    color: Theme.text;
+                                }
+                                Text {
+                                    text: "Pengingat dibuat di perangkat ini setiap hari pukul 09.00 bila izin notifikasi diberikan. Tanpa izin, tidak ada notifikasi yang dikirim.";
+                                    font-size: 13px * root.scale;
+                                    color: Theme.muted;
+                                    wrap: word-wrap;
+                                }
+                                if root.daily-reminder-last != "" : Text {
+                                    text: "Pengingat terakhir: " + root.daily-reminder-last;
+                                    font-size: 12px * root.scale;
+                                    color: Theme.primary-dark;
+                                }
+                            }
+                        }
+                        if !root.daily-reminder-granted : Button {
+                            scale: root.scale;
+                            text: "Aktifkan Notifikasi Harian";
+                            clicked => { root.request-daily-reminder(); }
+                        }
+                        SettingsItem {
+                            scale: root.scale;
+                            icon: IconName.bell;
+                            title: "Pengaturan Notifikasi Android";
+                            subtitle: "Aktifkan atau matikan izin notifikasi aplikasi";
+                            clicked => { root.open-notification-permission-settings(); }
+                        }
+                        Text {
+                            text: "Draf menunggu konfirmasi · " + root.notif-draft-count-label;
+                            font-size: 16px * root.scale;
+                            font-weight: 700;
+                            color: Theme.text;
+                        }
+                        if root.notif-drafts.length == 0 : EmptyState {
+                            scale: root.scale;
+                            name: IconName.bell;
+                            title: "Belum ada draf";
+                            description: "Draf dari notifikasi aplikasi pilihanmu akan muncul di sini.";
+                        }
+                        for draft in root.notif-drafts : NotifDraftCard {
+                            scale: root.scale;
+                            draft-row: draft;
+                            use => { root.notif-use-draft(draft.id); }
+                            discard => { root.notif-discard-draft(draft.id); }
+                        }
+                        Text {
+                            text: "Semua pemberitahuan dibuat di perangkat ini. Tidak ada data yang dikirim ke luar HP.";
+                            font-size: 12px * root.scale;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                    }
+
                     if root.settings-page == 8 : VerticalLayout {
                         spacing: 12px * root.scale;
                         Text {
-                            text: "Semua data disimpan di perangkat ini. Tidak ada akun, awan, atau koneksi internet.";
+                            text: "Semua data disimpan di perangkat ini. Tidak ada akun atau awan; internet hanya dipakai untuk unduh model AI.";
                             font-size: 14px * root.scale;
                             color: Theme.muted;
                             wrap: word-wrap;
@@ -6192,6 +6385,58 @@ export component MainWindow inherits Window {
                         clicked => { root.notif-toggle-app(app.id); }
                     }
                 }
+            }
+        }
+    }
+
+    if root.widget-guide-open : Rectangle {
+        background: #1f293761;
+        TouchArea { clicked => { root.widget-guide-open = false; } }
+    }
+    if root.widget-guide-open : Rectangle {
+        y: root.height - 360px * root.scale - root.bottom-inset;
+        height: 360px * root.scale + root.bottom-inset;
+        background: Theme.card;
+        border-top-left-radius: Theme.card-radius * root.scale;
+        border-top-right-radius: Theme.card-radius * root.scale;
+        VerticalLayout {
+            padding-left: 16px * root.scale;
+            padding-right: 16px * root.scale;
+            padding-bottom: 16px * root.scale + root.bottom-inset;
+            spacing: 12px * root.scale;
+            Rectangle {
+                height: 16px * root.scale;
+                Rectangle { x: (parent.width - 40px * root.scale) / 2; y: 6px * root.scale; width: 40px * root.scale; height: 4px * root.scale; border-radius: 2px * root.scale; background: #d5dce4; }
+            }
+            HorizontalLayout {
+                cross-axis-alignment: center;
+                height: 44px * root.scale;
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    Text { text: "WIDGET"; font-size: 13px * root.scale; font-weight: 600; color: Theme.primary-dark; }
+                    Text { text: "Arus Kas Hari Ini"; font-size: 22px * root.scale; font-weight: 700; color: Theme.text; }
+                }
+                Rectangle {
+                    horizontal-stretch: 0;
+                    vertical-stretch: 0;
+                    width: 44px * root.scale;
+                    height: 44px * root.scale;
+                    border-radius: 12px * root.scale;
+                    background: Theme.subtle;
+                    Icon { x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; name: IconName.close; size: 20px * root.scale; tint: Theme.muted; }
+                    TouchArea { clicked => { root.widget-guide-open = false; } }
+                }
+            }
+            Text {
+                text: "1. Tahan area kosong di layar utama HP sampai muncul menu widget.\n2. Pilih Widget › Caturo › Arus Kas Hari Ini.\n3. Widget 4x2 menampilkan Pemasukan, Pengeluaran, dan Selisih hari ini, serta langsung diperbarui setelah transaksi disimpan.";
+                font-size: 14px * root.scale;
+                color: Theme.text;
+                wrap: word-wrap;
+            }
+            Button {
+                scale: root.scale;
+                text: "Mengerti";
+                clicked => { root.widget-guide-open = false; }
             }
         }
     }
