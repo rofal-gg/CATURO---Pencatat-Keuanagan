@@ -61,6 +61,21 @@ public class MainActivity extends NativeActivity {
 
     public native void onDailyReminderShown();
 
+    public native void onMotionPreferenceChanged();
+
+    public static boolean reducedMotion() {
+        if (instance == null) {
+            return false;
+        }
+        try {
+            float scale = Settings.Global.getFloat(
+                    instance.getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE);
+            return scale == 0.0f;
+        } catch (Settings.SettingNotFoundException error) {
+            return false;
+        }
+    }
+
     public static String notificationListenerComponent() {
         return "id.caturo.tahap1a/id.caturo.tahap1a.NotificationReaderService";
     }
@@ -305,10 +320,21 @@ public class MainActivity extends NativeActivity {
     }
 
     @Override
+    protected void onResume() {
+        super.onResume();
+        onMotionPreferenceChanged();
+    }
+
+    @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == PhotoPicker.REQUEST_PICK_PHOTO && resultCode == RESULT_OK && data != null) {
-            PhotoPicker.handleResult(this, data.getData());
+        if (requestCode == PhotoPicker.REQUEST_PICK_PHOTO && resultCode == RESULT_OK) {
+            android.net.Uri picked = data != null ? data.getData() : null;
+            if (picked == null && data != null && data.getClipData() != null
+                    && data.getClipData().getItemCount() > 0) {
+                picked = data.getClipData().getItemAt(0).getUri();
+            }
+            PhotoPicker.handleResult(this, picked);
         }
         if (requestCode == PhotoPicker.REQUEST_CAPTURE_PHOTO) {
             PhotoPicker.handleCapture(this, resultCode);

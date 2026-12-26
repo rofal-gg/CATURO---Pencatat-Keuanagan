@@ -9,7 +9,6 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.provider.MediaStore;
-import android.util.Log;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -27,21 +26,16 @@ public final class PhotoPicker {
     }
 
     public static void pickPhoto() {
-        try {
-            Activity activity = MainActivity.instance;
-            if (activity == null) {
-                Log.e("CaturoPicker", "activity null");
-                return;
-            }
-            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
-            intent.setType("image/*");
-            intent.addCategory(Intent.CATEGORY_OPENABLE);
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            activity.startActivityForResult(intent, REQUEST_PICK_PHOTO);
-        } catch (Exception error) {
-            Log.e("CaturoPicker", "pickPhoto failed", error);
-            throw error;
+        Activity activity = MainActivity.instance;
+        if (activity == null) {
+            return;
         }
+        Intent intent = new Intent(Intent.ACTION_GET_CONTENT);
+        intent.setType("image/*");
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.putExtra(Intent.EXTRA_LOCAL_ONLY, true);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        activity.startActivityForResult(intent, REQUEST_PICK_PHOTO);
     }
 
     public static void takePhoto() {
@@ -70,6 +64,7 @@ public final class PhotoPicker {
 
     public static void handleResult(Activity activity, Uri uri) {
         if (uri == null) {
+            deliverError((MainActivity) activity, new Exception("Gambar tidak dipilih"));
             return;
         }
         try {

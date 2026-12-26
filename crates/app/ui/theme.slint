@@ -36,3 +36,11 @@ export global Theme {
     out property <length> body-font-size: 15px;
     out property <string> font-family: "DM Sans";
 }
+
+export global Motion {
+    in-out property <bool> reduced-motion: false;
+    out property <duration> enter: root.reduced-motion ? 100ms : 250ms;
+    out property <duration> exit: root.reduced-motion ? 100ms : 150ms;
+    out property <duration> fade: 100ms;
+    out property <duration> subtle: root.reduced-motion ? 0ms : 180ms;
+}

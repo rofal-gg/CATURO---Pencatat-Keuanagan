@@ -1,7 +1,7 @@
 slint::include_modules!();
 
 mod data {
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
     use std::sync::{Arc, Mutex};
 
     use std::fs;
@@ -78,6 +78,18 @@ mod data {
         "Desember",
     ];
 
+    enum PendingScan {
+        Image {
+            generation: u64,
+            path: String,
+            dir: String,
+        },
+        Error {
+            generation: u64,
+            reason: String,
+        },
+    }
+
     #[derive(Clone)]
     pub struct Controller {
         repo: Arc<Mutex<Repository>>,
@@ -89,7 +101,8 @@ mod data {
         voice_discard: Arc<AtomicBool>,
         voice_press_at: Arc<Mutex<Option<std::time::Instant>>>,
         scan_running: Arc<AtomicBool>,
-        scan_discard: Arc<AtomicBool>,
+        scan_generation: Arc<AtomicU64>,
+        scan_pending: Arc<Mutex<Option<PendingScan>>>,
         draft_source: Arc<Mutex<Source>>,
         llm_running: Arc<AtomicBool>,
         llm_stop: Arc<AtomicBool>,
@@ -116,7 +129,8 @@ mod data {
                 voice_discard: Arc::new(AtomicBool::new(false)),
                 voice_press_at: Arc::new(Mutex::new(None)),
                 scan_running: Arc::new(AtomicBool::new(false)),
-                scan_discard: Arc::new(AtomicBool::new(false)),
+                scan_generation: Arc::new(AtomicU64::new(0)),
+                scan_pending: Arc::new(Mutex::new(None)),
                 draft_source: Arc::new(Mutex::new(Source::Manual)),
                 llm_running: Arc::new(AtomicBool::new(false)),
                 llm_stop: Arc::new(AtomicBool::new(false)),
@@ -797,8 +811,11 @@ mod data {
         }
 
         pub fn close_form_modes(&self, window: &MainWindow) {
-            self.scan_discard.store(true, Ordering::SeqCst);
+            self.scan_generation.fetch_add(1, Ordering::SeqCst);
+            *self.scan_pending.lock().expect("scan pending lock") = None;
             window.set_scan_active(false);
+            window.set_scan_busy(false);
+            window.set_scan_done(false);
             window.set_scan_status("".into());
             window.set_scan_failed(false);
             self.voice_reset(window);
@@ -1159,6 +1176,7 @@ mod data {
                 notice(window, "Unduh model sedang berjalan");
                 return false;
             }
+            window.set_model_download_failed(false);
             match kind {
                 0 => {
                     window.set_llm_download_percent(0);
@@ -1205,6 +1223,7 @@ mod data {
                 _ => {}
             }
             self.model_download_running.store(false, Ordering::SeqCst);
+            window.set_model_download_failed(!ok);
             self.refresh_model_statuses(window, available_bytes);
             if ok {
                 let text = match kind {
@@ -1346,6 +1365,8 @@ mod data {
             window.set_voice_listening(false);
             window.set_voice_busy(false);
             window.set_voice_stage(0);
+            window.set_scan_busy(false);
+            window.set_scan_done(false);
             window.set_scan_status("".into());
             window.set_scan_failed(false);
             window.set_scan_active(true);
@@ -1357,6 +1378,8 @@ mod data {
 
         pub fn scan_failure(&self, window: &MainWindow, detail: &str) {
             let message = safe_model_detail(detail);
+            window.set_scan_busy(false);
+            window.set_scan_done(false);
             window.set_scan_status(format!("Gagal membaca nota: {message}").into());
             window.set_scan_failed(true);
         }
@@ -1416,6 +1439,7 @@ mod data {
             }
             *self.draft_source.lock().expect("draft source lock") = Source::Ocr;
             window.set_scan_active(false);
+            window.set_scan_done(false);
             window.set_scan_status("".into());
             window.set_scan_failed(false);
             window.set_form_open(true);
@@ -1439,42 +1463,122 @@ mod data {
             files_dir: String,
             notice: fn(&MainWindow, &str),
         ) {
-            if let Some(reason) = image_path.strip_prefix("ERROR: ") {
-                self.scan_failure(window, reason);
-                return;
-            }
+            let generation = self.scan_generation.fetch_add(1, Ordering::SeqCst) + 1;
+            let request = match image_path.strip_prefix("ERROR: ") {
+                Some(reason) => PendingScan::Error {
+                    generation,
+                    reason: reason.to_string(),
+                },
+                None => PendingScan::Image {
+                    generation,
+                    path: image_path,
+                    dir: files_dir,
+                },
+            };
+            *self.scan_pending.lock().expect("scan pending lock") = Some(request);
+            window.set_scan_busy(true);
+            window.set_scan_done(false);
+            window.set_scan_status("Membaca nota…".into());
+            window.set_scan_failed(false);
             if self.scan_running.swap(true, Ordering::SeqCst) {
                 return;
             }
-            self.scan_discard.store(false, Ordering::SeqCst);
-            window.set_scan_status("Memindai nota...".into());
-            window.set_scan_failed(false);
-            let model_dir = format!("{files_dir}/ocr");
             let controller = self.clone();
             let weak = window.as_weak();
             std::thread::spawn(move || {
-                let engine = receipt_engine();
-                let result = engine.read_receipt(&image_path, &model_dir, &|_| {});
-                let _ = slint::invoke_from_event_loop(move || {
-                    controller.scan_running.store(false, Ordering::SeqCst);
-                    if let Some(window) = weak.upgrade() {
-                        if controller.scan_discard.swap(false, Ordering::SeqCst)
-                            || !window.get_form_open()
-                        {
-                            return;
-                        }
-                        match result {
-                            Ok(result) => {
-                                let text = result.lines.join("\n");
-                                controller.apply_receipt_draft(&window, &text, notice);
+                loop {
+                    let request = {
+                        let mut pending =
+                            controller.scan_pending.lock().expect("scan pending lock");
+                        match pending.take() {
+                            Some(request) => request,
+                            None => {
+                                controller.scan_running.store(false, Ordering::SeqCst);
+                                return;
                             }
-                            Err(error) => {
-                                controller.scan_failure(&window, &error);
-                                notice(&window, "Gagal membaca nota");
+                        }
+                    };
+                    match request {
+                        PendingScan::Error { generation, reason } => {
+                            if controller.scan_generation.load(Ordering::SeqCst) != generation {
+                                continue;
+                            }
+                            let current = controller.clone();
+                            let weak_result = weak.clone();
+                            let _ = slint::invoke_from_event_loop(move || {
+                                if current.scan_generation.load(Ordering::SeqCst) != generation {
+                                    return;
+                                }
+                                if let Some(window) = weak_result.upgrade() {
+                                    current.scan_failure(&window, &reason);
+                                    notice(&window, "Gagal membaca nota");
+                                }
+                            });
+                        }
+                        PendingScan::Image {
+                            generation,
+                            path,
+                            dir,
+                        } => {
+                            let model_dir = format!("{dir}/ocr");
+                            let engine = receipt_engine();
+                            let result = engine.read_receipt(&path, &model_dir, &|_| {});
+                            if controller.scan_generation.load(Ordering::SeqCst) != generation {
+                                continue;
+                            }
+                            match result {
+                                Ok(receipt) => {
+                                    let text = receipt.lines.join("\n");
+                                    let current = controller.clone();
+                                    let weak_done = weak.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if current.scan_generation.load(Ordering::SeqCst)
+                                            != generation
+                                        {
+                                            return;
+                                        }
+                                        if let Some(window) = weak_done.upgrade() {
+                                            window.set_scan_busy(false);
+                                            window.set_scan_done(true);
+                                            window.set_scan_status("".into());
+                                        }
+                                    });
+                                    std::thread::sleep(std::time::Duration::from_millis(700));
+                                    let current = controller.clone();
+                                    let weak_result = weak.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if current.scan_generation.load(Ordering::SeqCst)
+                                            != generation
+                                        {
+                                            return;
+                                        }
+                                        if let Some(window) = weak_result.upgrade() {
+                                            window.set_scan_done(false);
+                                            if window.get_form_open() && window.get_scan_active() {
+                                                current.apply_receipt_draft(&window, &text, notice);
+                                            }
+                                        }
+                                    });
+                                }
+                                Err(error) => {
+                                    let current = controller.clone();
+                                    let weak_result = weak.clone();
+                                    let _ = slint::invoke_from_event_loop(move || {
+                                        if current.scan_generation.load(Ordering::SeqCst)
+                                            != generation
+                                        {
+                                            return;
+                                        }
+                                        if let Some(window) = weak_result.upgrade() {
+                                            current.scan_failure(&window, &error);
+                                            notice(&window, "Gagal membaca nota");
+                                        }
+                                    });
+                                }
                             }
                         }
                     }
-                });
+                }
             });
         }
 
@@ -1550,6 +1654,7 @@ mod data {
             let amount = match parse_amount(&window.get_form_amount()) {
                 Some(value) if value > 0 => value,
                 _ => {
+                    window.set_form_saving(false);
                     notice(window, "Nominal transaksi belum diisi");
                     return;
                 }
@@ -1562,10 +1667,12 @@ mod data {
                 .zip(year)
                 .and_then(|((day, month), year)| NaiveDate::from_ymd_opt(year, month, day));
             let Some(occurred_on) = occurred_on else {
+                window.set_form_saving(false);
                 notice(window, "Tanggal tidak valid");
                 return;
             };
             if window.get_form_category_id() < 0 {
+                window.set_form_saving(false);
                 notice(window, "Pilih kategori terlebih dahulu");
                 return;
             }
@@ -1602,6 +1709,7 @@ mod data {
             };
             let result = {
                 let Ok(repo) = self.repo.lock() else {
+                    window.set_form_saving(false);
                     notice(window, "Gagal membuka data");
                     return;
                 };
@@ -1613,8 +1721,8 @@ mod data {
             };
             match result {
                 Ok(()) => {
+                    window.set_save_feedback_tick(window.get_save_feedback_tick() + 1);
                     self.close_form_modes(window);
-                    window.set_form_open(false);
                     self.finish_active_notification_draft();
                     self.refresh(window);
                     self.refresh_notifications(window);
@@ -1631,8 +1739,39 @@ mod data {
                         ),
                     );
                 }
-                Err(error) => notice(window, &format!("Gagal menyimpan: {error}")),
+                Err(error) => {
+                    window.set_form_saving(false);
+                    notice(window, &format!("Gagal menyimpan: {error}"));
+                }
             }
+        }
+
+        pub fn confirm_delete_transaction(window: &MainWindow, id: i32) {
+            let mut label = String::new();
+            for model in [
+                window.get_recent_transactions(),
+                window.get_all_transactions(),
+            ] {
+                if let Some(rows) = model.as_any().downcast_ref::<VecModel<TxRow>>() {
+                    for index in 0..rows.row_count() {
+                        let row = rows.row_data(index).unwrap();
+                        if row.id == id {
+                            label = row.name.to_string();
+                            break;
+                        }
+                    }
+                }
+                if !label.is_empty() {
+                    break;
+                }
+            }
+            window.set_delete_confirm_id(id);
+            window.set_delete_confirm_label(if label.is_empty() {
+                "Transaksi ini".into()
+            } else {
+                label.into()
+            });
+            window.set_delete_confirm_open(true);
         }
 
         pub fn delete(&self, window: &MainWindow, id: i32, notice: impl Fn(&MainWindow, &str)) {
@@ -4159,8 +4298,28 @@ mod data {
     fn safe_model_detail(detail: &str) -> String {
         let lower = detail.to_ascii_lowercase();
         let markers = [
-            "qwen", "glm", "whisper", "ggml", "gguf", "onnx", "paddle", "vosk", "sherpa", "llama",
-            "deepseek", "gpt", "claude", "gemini", ".bin", ".so", ".txt", "/",
+            "qwen",
+            "glm",
+            "whisper",
+            "ggml",
+            "gguf",
+            "onnx",
+            "paddle",
+            "vosk",
+            "sherpa",
+            "llama",
+            "deepseek",
+            "gpt",
+            "claude",
+            "gemini",
+            ".bin",
+            ".so",
+            ".txt",
+            "/",
+            "os error",
+            "no such file",
+            "directory",
+            "permission denied",
         ];
         if markers.iter().any(|marker| lower.contains(marker)) {
             return "Berkas model belum lengkap. Unduh ulang model pada fitur ini.".to_string();
@@ -4221,11 +4380,22 @@ mod data {
                 "Model whisper gagal dimuat: ggml-small-q5_1.bin",
                 "Model gagal dimuat: qwen2.5-1.5b-instruct-q4_k_m.gguf",
                 "Checksum glm-4-9b.gguf tidak sesuai",
+                "Folder model tidak dibaca: No such file or directory (os error 2)",
             ];
             for sample in samples {
                 let safe = safe_model_detail(sample).to_ascii_lowercase();
                 for leaked in [
-                    "qwen", "glm", "whisper", "ggml", "gguf", "onnx", "det.", "rec.", "/",
+                    "qwen",
+                    "glm",
+                    "whisper",
+                    "ggml",
+                    "gguf",
+                    "onnx",
+                    "det.",
+                    "rec.",
+                    "/",
+                    "os error",
+                    "no such file",
                 ] {
                     assert!(!safe.contains(leaked), "bocor '{leaked}' pada: {safe}");
                 }
@@ -5121,6 +5291,20 @@ mod android_ui {
     }
 
     #[unsafe(no_mangle)]
+    pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onMotionPreferenceChanged(
+        _env: jni::JNIEnv<'_>,
+        _activity: jni::objects::JObject<'_>,
+    ) {
+        let reduced = APP
+            .get()
+            .and_then(|app| java_static_bool(app, "reducedMotion"))
+            .unwrap_or(false);
+        dispatch(move |window, _controller| {
+            window.global::<Motion>().set_reduced_motion(reduced);
+        });
+    }
+
+    #[unsafe(no_mangle)]
     pub extern "system" fn Java_id_caturo_tahap1a_MainActivity_onModelDownloadProgress(
         _env: jni::JNIEnv<'_>,
         _activity: jni::objects::JObject<'_>,
@@ -5182,6 +5366,9 @@ mod android_ui {
 
         let window = MainWindow::new().unwrap();
         let _ = APP.set(app.clone());
+        window
+            .global::<Motion>()
+            .set_reduced_motion(java_static_bool(&app, "reducedMotion").unwrap_or(false));
         window.set_date_text(device_date(&app).unwrap_or_default().into());
         controller
             .set_biometric_available(java_static_bool(&app, "biometricAvailable").unwrap_or(false));
@@ -5487,6 +5674,14 @@ mod android_ui {
                 if let Some(window) = window_weak.upgrade() {
                     controller.delete(&window, id, &notice);
                     java_static_void(&widget_app, "refreshWidget");
+                }
+            }
+        });
+        window.on_confirm_delete_transaction({
+            let window_weak = window.as_weak();
+            move |id| {
+                if let Some(window) = window_weak.upgrade() {
+                    Controller::confirm_delete_transaction(&window, id);
                 }
             }
         });

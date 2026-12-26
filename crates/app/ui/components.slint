@@ -1,4 +1,4 @@
-import { Theme } from "theme.slint";
+import { Motion, Theme } from "theme.slint";
 
 export enum IconName {
     home, sparkles, mic, chart, flame, sync, card, bell, settings,
@@ -148,6 +148,7 @@ export component Button inherits Rectangle {
     in property <ButtonTone> tone: ButtonTone.primary;
     in property <float> scale: 1;
     in property <bool> danger: false;
+    in property <bool> enabled: true;
     in property <color> accent: Theme.primary-fill;
     in property <IconName> icon-name: IconName.sliders;
     in property <bool> show-icon: false;
@@ -159,6 +160,8 @@ export component Button inherits Rectangle {
     border-color: Theme.line;
     background: root.tone == ButtonTone.primary ? root.accent :
         root.tone == ButtonTone.secondary ? Theme.blue-soft : Theme.card;
+    opacity: root.enabled ? 1 : 0.45;
+    animate opacity { duration: Motion.fade; easing: Easing.ease-out; }
 
     HorizontalLayout {
         cross-axis-alignment: center;
@@ -185,6 +188,7 @@ export component Button inherits Rectangle {
     }
 
     TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 }
@@ -321,8 +325,11 @@ export component TxRowView inherits Rectangle {
                     name: IconName.trash;
                     size: 17px * root.scale;
                     tint: Theme.orange-ink;
+                    transform-origin: { x: self.width / 2, y: self.height / 2 };
+                    transform-rotation: trash-touch.pressed && !Motion.reduced-motion ? -12deg : 0deg;
+                    animate transform-rotation { duration: Motion.subtle; easing: Easing.ease-out; }
                 }
-                TouchArea {
+                trash-touch := TouchArea {
                     clicked => { root.delete(root.entry.id); }
                 }
             }
@@ -628,6 +635,26 @@ export component NavItem inherits Rectangle {
     height: Theme.nav-item-height * root.scale;
     border-radius: Theme.control-radius * root.scale;
     background: root.active ? Theme.primary-soft : Colors.transparent;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+    property <bool> hop: false;
+
+    changed active => {
+        if (root.active && !Motion.reduced-motion) {
+            root.hop = true;
+            hop-timer.running = true;
+        }
+    }
+
+    hop-timer := Timer {
+        interval: 40ms;
+        triggered => {
+            root.hop = false;
+            hop-timer.running = false;
+        }
+    }
+
+    transform-scale-y: root.hop ? 1.06 : 1;
+    animate transform-scale-y { duration: Motion.subtle; easing: Easing.ease-out; }
 
     VerticalLayout {
         spacing: 4px * root.scale;
@@ -660,10 +687,14 @@ export component EmptyState inherits VerticalLayout {
     in property <IconName> name: IconName.home;
     in property <string> title;
     in property <string> description;
+    in property <string> action-text: "";
     in property <float> scale: 1;
+    callback action();
 
-    spacing: 12px * root.scale;
+    spacing: 10px * root.scale;
     alignment: center;
+    padding-left: 12px * root.scale;
+    padding-right: 12px * root.scale;
 
     HorizontalLayout {
         cross-axis-alignment: center;
@@ -703,5 +734,229 @@ export component EmptyState inherits VerticalLayout {
         color: Theme.muted;
         wrap: word-wrap;
         horizontal-alignment: center;
+    }
+    if root.action-text != "" : Button {
+        horizontal-stretch: 0;
+        scale: 0.85 * root.scale;
+        text: root.action-text;
+        clicked => { root.action(); }
+    }
+}
+
+export component ThinkingDots inherits Rectangle {
+    in property <float> scale: 1;
+    in property <bool> reduced-motion: false;
+    width: 72px * root.scale;
+    height: 38px * root.scale;
+    border-width: 1px;
+    border-color: Theme.line;
+    border-radius: 16px * root.scale;
+    background: Theme.card;
+    HorizontalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        spacing: 5px * root.scale;
+        for i in 3 : Rectangle {
+            horizontal-stretch: 0;
+            vertical-stretch: 0;
+            width: 6px * root.scale;
+            height: 6px * root.scale;
+            Rectangle {
+                property <float> phase: root.reduced-motion ? 0.5 :
+                    Math.mod(animation-tick() / 1s + 1 - i * 0.18, 1);
+                x: 0;
+                width: parent.width;
+                height: parent.height;
+                border-radius: 3px * root.scale;
+                y: root.reduced-motion ? 0px :
+                   (0.5 - 0.5 * Math.cos(phase * 360deg)) * -7px * root.scale;
+                opacity: root.reduced-motion ? 0.55 : 0.35 + 0.65 * phase * (1 - phase) * 4;
+                background: Theme.primary;
+            }
+        }
+    }
+}
+
+export component SweepLoader inherits Rectangle {
+    in property <float> scale: 1;
+    in property <bool> reduced-motion: false;
+    in property <color> tint: Theme.primary;
+    in property <color> track-tint: Theme.line;
+    width: 28px * root.scale;
+    height: 28px * root.scale;
+    border-radius: 14px * root.scale;
+    border-width: 3px * root.scale;
+    border-color: root.track-tint;
+    Path {
+        property <float> t: root.reduced-motion ? 0 : Math.mod(animation-tick() / 1.2s, 1);
+        viewbox-width: 100;
+        viewbox-height: 100;
+        width: 100%;
+        height: 100%;
+        stroke: root.tint;
+        stroke-width: 12px;
+        stroke-line-cap: LineCap.round;
+        transform-rotation: root.reduced-motion ? 0deg : t * 360deg;
+        transform-origin: { x: self.width / 2, y: self.height / 2 };
+        opacity: root.reduced-motion ? 0.7 : 0.45 + 0.55 * Math.abs(Math.sin(t * 180deg));
+        MoveTo { x: 50; y: 8; }
+        ArcTo {
+            radius-x: 42;
+            radius-y: 42;
+            x: 50 + 42 * Math.sin(120deg);
+            y: 50 - 42 * Math.cos(120deg);
+            large-arc: false;
+            sweep: true;
+        }
+    }
+}
+
+export component MicBars inherits HorizontalLayout {
+    in property <float> scale: 1;
+    in property <bool> reduced-motion: false;
+    in property <color> color: Theme.card;
+    spacing: 3px * root.scale;
+    alignment: center;
+    cross-axis-alignment: center;
+    for i in 4 : Rectangle {
+        property <float> t: root.reduced-motion ? 0.5 :
+            Math.mod(animation-tick() / 0.7s + i * 0.23, 1);
+        horizontal-stretch: 0;
+        vertical-stretch: 0;
+        width: 3px * root.scale;
+        height: (4px + 10px * Math.abs(Math.sin(t * 180deg))) * root.scale;
+        border-radius: 1.5px * root.scale;
+        background: root.color;
+    }
+}
+
+export component Ripple inherits Rectangle {
+    in property <float> scale: 1;
+    in property <bool> reduced-motion: false;
+    in property <bool> active: false;
+    in property <color> tint: Theme.primary;
+    width: 64px * root.scale;
+    height: 64px * root.scale;
+    border-radius: 32px * root.scale;
+    border-width: 2px * root.scale;
+    border-color: root.tint;
+    property <float> t: root.reduced-motion ? 0 : Math.mod(animation-tick() / 1.2s, 1);
+    opacity: !root.active ? 0 : (root.reduced-motion ? 0.3 : 0.45 * (1 - t));
+    transform-scale-x: root.reduced-motion ? 1 : 0.85 + 0.35 * t;
+    transform-scale-y: root.transform-scale-x;
+    transform-origin: { x: self.width / 2, y: self.height / 2 };
+}
+
+export component SheetFrame inherits Rectangle {
+    in property <bool> open: false;
+    in property <length> container-height;
+    in property <length> sheet-height;
+    in property <float> scale: 1;
+
+    y: root.container-height;
+    height: root.sheet-height;
+    background: Theme.card;
+    border-top-left-radius: Theme.card-radius * root.scale;
+    border-top-right-radius: Theme.card-radius * root.scale;
+    drop-shadow-offset-y: -8px * root.scale;
+    drop-shadow-blur: 24px * root.scale;
+    drop-shadow-color: #1f293714;
+    opacity: 0;
+    states [
+        shown when root.open: {
+            y: root.container-height - root.sheet-height;
+            opacity: 1;
+            in {
+                animate y { duration: Motion.reduced-motion ? 0ms : Motion.enter; easing: spring(0.2); }
+                animate opacity { duration: Motion.fade; easing: Easing.ease-out; }
+            }
+            out {
+                animate y { duration: Motion.reduced-motion ? 0ms : Motion.exit; easing: Easing.ease-in; }
+                animate opacity { duration: Motion.fade; easing: Easing.ease-in; }
+            }
+        }
+    ]
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        visible: root.open || root.opacity > 0;
+        @children
+    }
+}
+
+export component DialogFrame inherits Rectangle {
+    in property <bool> open: false;
+    opacity: 0;
+    states [
+        shown when root.open: {
+            opacity: 1;
+            in { animate opacity { duration: Motion.fade; easing: Easing.ease-out; } }
+            out { animate opacity { duration: Motion.fade; easing: Easing.ease-in; } }
+        }
+    ]
+    Rectangle {
+        width: 100%;
+        height: 100%;
+        visible: root.open || root.opacity > 0;
+        @children
+    }
+}
+
+export component MorphSaveButton inherits Rectangle {
+    in property <string> text: "Simpan Transaksi";
+    in property <bool> busy: false;
+    in property <bool> done: false;
+    in property <bool> enabled: true;
+    in property <float> scale: 1;
+    in property <color> accent: Theme.primary-fill;
+    in property <length> expanded-width: 100px;
+    callback clicked();
+
+    width: root.expanded-width;
+    height: 48px * root.scale;
+    border-radius: Theme.control-radius * root.scale;
+    background: root.done ? Theme.income-green : root.accent;
+    opacity: root.enabled ? 1 : 0.45;
+    clip: true;
+    animate background { duration: Motion.fade; easing: Easing.ease-out; }
+    states [
+        compact when root.busy || root.done: {
+            width: 48px * root.scale;
+            border-radius: 24px * root.scale;
+            in {
+                animate width, border-radius { duration: Motion.reduced-motion ? 0ms : Motion.enter; easing: spring(0.2); }
+            }
+            out {
+                animate width, border-radius { duration: Motion.reduced-motion ? 0ms : Motion.exit; easing: Easing.ease-in; }
+            }
+        }
+    ]
+    HorizontalLayout {
+        alignment: center;
+        cross-axis-alignment: center;
+        if !root.busy && !root.done : Text {
+            horizontal-stretch: 0;
+            text: root.text;
+            font-size: 15px * root.scale;
+            font-weight: 700;
+            color: Theme.card;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        if root.busy : SweepLoader {
+            scale: 0.9 * root.scale;
+            reduced-motion: Motion.reduced-motion;
+            tint: Theme.card;
+            track-tint: #ffffff47;
+        }
+        if root.done : Icon {
+            name: IconName.check;
+            size: 22px * root.scale;
+            tint: Theme.card;
+        }
+    }
+    TouchArea {
+        enabled: root.enabled && !root.busy && !root.done;
+        clicked => { root.clicked(); }
     }
 }

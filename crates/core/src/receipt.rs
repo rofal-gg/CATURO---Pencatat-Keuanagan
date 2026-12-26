@@ -88,7 +88,7 @@ pub fn parse_receipt(text: &str) -> ReceiptDraft {
 fn detect_total(lines: &[&str]) -> Option<i64> {
     let mut grand_total = None;
     let mut plain_total = None;
-    for line in lines {
+    for (index, line) in lines.iter().enumerate() {
         let upper = line.to_uppercase();
         if NOISE.iter().any(|marker| upper.contains(marker)) {
             continue;
@@ -102,7 +102,8 @@ fn detect_total(lines: &[&str]) -> Option<i64> {
         };
         let tail = upper[position + length..]
             .trim_start_matches(|character: char| character == ':' || character.is_whitespace());
-        let Some(value) = first_money(tail) else {
+        let Some(value) = first_money(tail).or_else(|| money_on_following_line(lines, index + 1))
+        else {
             continue;
         };
         if is_grand {
@@ -112,6 +113,29 @@ fn detect_total(lines: &[&str]) -> Option<i64> {
         }
     }
     grand_total.or(plain_total)
+}
+
+fn money_on_following_line(lines: &[&str], start: usize) -> Option<i64> {
+    for line in lines.iter().skip(start).take(2) {
+        if line.chars().any(|character| character.is_alphabetic()) {
+            return None;
+        }
+        if let Some(value) = money_only_line(line) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+fn money_only_line(line: &str) -> Option<i64> {
+    let trimmed = line.trim();
+    if trimmed.is_empty() || !trimmed.chars().any(|character| character.is_ascii_digit()) {
+        return None;
+    }
+    if looks_like_phone(trimmed) {
+        return None;
+    }
+    parse_amount(trimmed).filter(|value| *value > 0)
 }
 
 fn first_money(text: &str) -> Option<i64> {
@@ -357,6 +381,16 @@ mod tests {
         );
         assert_eq!(draft.amount, None);
         assert_eq!(draft.store, "TOKO");
+    }
+
+    #[test]
+    fn total_and_value_on_separate_ocr_lines_are_paired() {
+        let text = "KEDAI NUSANTARA\nJl.Melati No.12Jakarta\nTelp.021-1234567\nNo.Struk\nINV-20261120-0158\nMeja\n:\n08\nKasir\nAndi\nTanggal:\n20/11/2026\nJam13.02\n2 Nasi\nGoreng Kampung\n70.000\n1 Ayam Bakar Madu\n45.000\n2 Es Teh Manis\n20.000\n1 Jus Alpukat\n25.000\nSubtotal\n160.000\nService Charge 5%\n8.000\nPBJT10%\n16.800\nTOTAL\n184.800\nTunai\n200.000\nKembalian\n15.200\n***LUNAS ***\nTerima kasih atas\nkunjungan Anda!";
+        let draft = parse_receipt(text);
+        assert_eq!(draft.amount, Some(184_800));
+        assert_eq!(draft.store, "KEDAI NUSANTARA");
+        assert_eq!(draft.occurred_on, NaiveDate::from_ymd_opt(2026, 11, 20));
+        assert_eq!(draft.category, "Makan & Minum");
     }
 
     #[test]

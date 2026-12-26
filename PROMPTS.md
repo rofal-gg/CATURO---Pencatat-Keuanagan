@@ -130,6 +130,25 @@ Muat skill rust-android-inti dan verifikasi-tahap. Kerjakan Tahap 13.
 Build release dengan LTO dan strip, tanda tangani dengan keystore yang saya buat (kata sandi dari environment variable, jangan di-commit), periksa keselarasan 16 KB, ukuran APK, daftar lisensi pustaka dan model, lalu uji penuh dalam mode pesawat.
 ```
 
+## Tahap 15: Audit UX & poles motion (mikro-animasi)
+```
+Muat skill mobile-ux-motion-polish, ui-desain-slint, verifikasi-tahap, dan remote-macos-build. Baca AGENTS.md dan PROGRESS.md terlebih dahulu. Kerjakan Tahap 15, HANYA crates/app (UI Slint + controller + JNI/Java bila perlu reduced motion); crates/core tidak diubah.
+
+Lakukan AUDIT DULU sebelum menambah animasi, lalu berikan Laporan Temuan UX & Peluang Animasi (tabel: Lokasi | Masalah UX / Komponen Statis | Solusi UX & Animasi yang Diterapkan) di akhir sesi.
+
+Prioritas utama (keluhan saya):
+1. Saat tanya jawab di Asisten, harus ada indikator jelas bahwa AI sedang berpikir — ganti 3 titik statis di AssistantChatView (app.slint ~1516–1563) dengan animasi Dots Wave + teks "Asisten sedang berpikir…", nonaktifkan input & tombol kirim saat assistant-busy, tombol "Berhenti" tetap aktif.
+2. Lengkapi loading/empty/error/feedback di seluruh alur: suara tahan–lepas (Ripple + MicBars + Sweep), Scan Nota OCR (Sweep + "Membaca nota…"), unduh model (bar halus + tombol nonaktif + "Coba lagi"), EmptyState wajib punya tombol aksi tambah data, konfirmasi hapus, dan cegah double-tap lewat guard yang sudah ada.
+3. Terapkan mikro-animasi kurasi yang relevan saja (tidak perlu 56 semuanya): Morph tombol Simpan → loading → centang, angka finansial fade/scale halus, ikon Trash/Search/Hop, bottom sheet masuk ~250ms / keluar ~150ms dengan spring(0.2) low bounce. Jangan pakai animasi yang tidak relevan (Wi-Fi, baterai, sinyal, mail, keranjang, dll) dan jangan tambah animasi pada tombol "Segera hadir".
+4. Reduced Motion WAJIB: deteksi Settings.Global.ANIMATOR_DURATION_SCALE lewat JNI/Java → global Motion.reduced-motion di theme.slint. Bila aktif, semua gerakan menjadi fade 100ms / instan dan semua loop animation-tick() berhenti.
+
+Aturan keras: Slint 1.19.1 (pakai states ... in/out, animation-tick(), spring(0.2), jangan transitions []), semua ukuran × root.scale, warna dari Theme, bahasa UI Indonesia, uang tetap i64 Rupiah (dilarang f32/f64), tanpa tombol palsu, izin Android tetap tepat 5 (RECORD_AUDIO, USE_BIOMETRIC, BIND_NOTIFICATION_LISTENER_SERVICE, POST_NOTIFICATIONS, INTERNET), tanpa binding loop Slint.
+
+Verifikasi wajib — tempel output asli setiap perintah: cargo fmt --all --check; cargo clippy -p core -- -D warnings; cargo test -p core; cargo test -p app --no-default-features; CARGO_PROFILE_DEV_DEBUG=0 cargo apk2 build -p app --target aarch64-linux-android; aapt2 dump permissions; llvm-readelf -l (Align 0x4000). Uji visual di emulator/HP pada 360dp dan 390dp: semua state (loading, empty, error, sukses), Reduced Motion ON (animator_duration_scale 0) dan OFF (1), tidak ada teks terpotong, logcat tanpa fatal/panicked.
+
+Selesai bila laporan temuan + implementasi + output verifikasi ditempel dan dicatat di PROGRESS.md. Berhenti di sini dan tunggu prompt saya berikutnya.
+```
+
 ## Prompt bila ada error
 ```
 Tahap N gagal. Langkah saya: ... Yang terjadi: ... Yang diharapkan: ...
